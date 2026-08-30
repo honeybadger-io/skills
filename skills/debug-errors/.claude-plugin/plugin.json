@@ -1,0 +1,7 @@
+{
+  "name": "debug-errors",
+  "description": "Triage and debug Honeybadger errors",
+  "version": "0.1.0",
+  "author": { "name": "Honeybadger Industries LLC" },
+  "keywords": ["honeybadger"]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "setup-alerts",
+  "description": "Configure Honeybadger integrations and alarms",
+  "version": "0.1.0",
+  "author": { "name": "Honeybadger Industries LLC" },
+  "keywords": ["honeybadger"]
+}

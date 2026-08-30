@@ -1,0 +1,7 @@
+{
+  "name": "watch-events",
+  "description": "Watch for real-time Honeybadger events",
+  "version": "0.1.0",
+  "author": { "name": "Honeybadger Industries LLC" },
+  "keywords": ["honeybadger"]
+}

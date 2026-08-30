@@ -1,0 +1,41 @@
+{
+  "name": "honeybadger",
+  "owner": {
+    "name": "Honeybadger"
+  },
+  "metadata": {
+    "description": "Honeybadger skills for AI coding agents — error debugging, app instrumentation, alerting, and real-time event monitoring"
+  },
+  "plugins": [
+    {
+      "name": "debug-errors",
+      "source": "./skills/debug-errors",
+      "description": "Triage and debug Honeybadger errors — find the fault, read the backtrace, identify the root cause, and suggest a fix",
+      "keywords": ["honeybadger", "debugging", "errors", "error-tracking"]
+    },
+    {
+      "name": "instrument-app",
+      "source": "./skills/instrument-app",
+      "description": "Add Honeybadger error tracking and Insights instrumentation to an application",
+      "keywords": ["honeybadger", "setup", "sdk", "instrumentation"]
+    },
+    {
+      "name": "setup-alerts",
+      "source": "./skills/setup-alerts",
+      "description": "Configure Honeybadger notification integrations and Insights alarms",
+      "keywords": ["honeybadger", "alerts", "integrations", "alarms", "monitoring"]
+    },
+    {
+      "name": "setup-eu",
+      "source": "./skills/setup-eu",
+      "description": "Configure Honeybadger for EU-region accounts",
+      "keywords": ["honeybadger", "eu", "region", "setup"]
+    },
+    {
+      "name": "watch-events",
+      "source": "./skills/watch-events",
+      "description": "Watch for real-time Honeybadger events and act on them as they arrive",
+      "keywords": ["honeybadger", "events", "realtime", "websocket", "agent-connect"]
+    }
+  ]
+}

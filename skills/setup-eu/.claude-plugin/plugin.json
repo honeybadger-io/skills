@@ -1,0 +1,7 @@
+{
+  "name": "setup-eu",
+  "description": "Configure Honeybadger for EU-region accounts",
+  "version": "0.1.0",
+  "author": { "name": "Honeybadger Industries LLC" },
+  "keywords": ["honeybadger"]
+}

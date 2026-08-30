@@ -1,0 +1,7 @@
+{
+  "name": "instrument-app",
+  "description": "Add Honeybadger error tracking to an application",
+  "version": "0.1.0",
+  "author": { "name": "Honeybadger Industries LLC" },
+  "keywords": ["honeybadger"]
+}
