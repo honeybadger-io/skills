@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'websocket-connect/v*'
 
 permissions:
   contents: write
@@ -36,7 +36,7 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${GITHUB_REF_NAME#websocket-connect/v}"
           BINARY="honeybadger-websocket-connect"
           if [ "$GOOS" = "windows" ]; then
             BINARY="${BINARY}.exe"

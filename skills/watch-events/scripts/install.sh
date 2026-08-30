@@ -14,7 +14,7 @@ case "$ARCH" in
   arm64)   ARCH="arm64" ;;
 esac
 
-LATEST="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep '"tag_name"' | sed 's/.*"v\(.*\)".*/\1/')"
+LATEST="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep '"tag_name"' | sed 's/.*"websocket-connect\/v\(.*\)".*/\1/')"
 if [ -z "$LATEST" ]; then
   echo "honeybadger: could not determine latest version" >&2
   exit 0
@@ -28,7 +28,7 @@ if [ -x "$INSTALLED" ]; then
 fi
 
 TARBALL="${BINARY}_${LATEST}_${OS}_${ARCH}.tar.gz"
-URL="https://github.com/$REPO/releases/download/v${LATEST}/${TARBALL}"
+URL="https://github.com/$REPO/releases/download/websocket-connect/v${LATEST}/${TARBALL}"
 
 mkdir -p "$INSTALL_DIR"
 echo "honeybadger: installing $BINARY v$LATEST for $OS/$ARCH..." >&2
