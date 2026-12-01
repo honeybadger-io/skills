@@ -101,8 +101,9 @@ Some global setups load the skills twice in the project, or instead of the proje
 - **Codex** with the Honeybadger plugin, or with Honeybadger skills in `~/.agents/skills`, sees each skill twice.
 - **Claude Code** with the Honeybadger plugin sees each skill twice. If the plugin and the project use the same region, Claude Code connects to the MCP server once, through the project's `.mcp.json` after you approve it. With different regions, it connects to both.
 - **Amp** uses the skills in `~/.agents/skills` over the project's.
+- **GitHub Copilot CLI** with the Honeybadger plugin uses the plugin's MCP server, also named `honeybadger`, instead of the project's. After an EU plugin setup, Copilot has also turned off servers named `honeybadger`. The wizard prints `copilot plugin uninstall` and `copilot mcp enable` as needed.
 
-Copilot, Pi, Gemini CLI and OpenCode use the project's copy over the global one, so the wizard doesn't warn about them. Pi, Gemini CLI and OpenCode may warn that they skipped the global copy.
+Copilot, Pi, Gemini CLI and OpenCode use the project's skills over the global ones, so the wizard doesn't warn about them. Pi, Gemini CLI and OpenCode may warn that they skipped the global copy.
 
 If the repo has `.github/mcp.json` and no `.mcp.json`, the wizard doesn't add the server for Claude Code. Claude Code reads only `.mcp.json`, and once that file exists, Copilot stops reading `.github/mcp.json`. The wizard prints the config to add, so you can move Copilot's servers into `.mcp.json` first.
 

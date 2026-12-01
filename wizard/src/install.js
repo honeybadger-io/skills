@@ -10,13 +10,16 @@ import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
  * With local, writes each agent's project config under cwd. Returns the paths written.
  */
 export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
-  return agents.map((agent) => {
+  const written = [];
+  for (const agent of agents) {
     const result = upsertServer(agent, name, { type: "http", url }, { local, cwd });
     if (!result.success) {
-      throw new Error(`Couldn't update ${result.path}: ${result.error}`);
+      // The paths already written, so the wizard can still list them
+      throw Object.assign(new Error(`Couldn't update ${result.path}: ${result.error}`), { written });
     }
-    return result.path;
-  });
+    written.push(result.path);
+  }
+  return written;
 }
 
 /** Removes the MCP server from each add-mcp agent's config, if it's there. */
@@ -218,6 +221,16 @@ export function homePath(path, home = homedir()) {
   const rel = relative(home, path);
   if (rel === "") return "~";
   return rel.startsWith("..") || isAbsolute(rel) ? path : join("~", rel);
+}
+
+/**
+ * arg as the shell reads it literally: single quotes on macOS and Linux, so a
+ * path with $ or spaces stays as it is. Windows shells don't take single quotes.
+ */
+export function shellQuote(arg, platform = process.platform) {
+  if (/^[\w@%+=:,./-]+$/.test(arg)) return arg;
+  if (platform === "win32") return `"${arg.replaceAll('"', '\\"')}"`;
+  return `'${arg.replaceAll("'", "'\\''")}'`;
 }
 
 /** paths (relative to root, or absolute) relative to root, without duplicates, in order. */

@@ -341,10 +341,11 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
  *   projectFiles - { githubMcp, mcpJson, ampServer }: whether root has .github/mcp.json and .mcp.json, and
  *                  whether its Amp settings have a honeybadger server
  *   sharedSkills - honeybadger-* folders in ~/.agents/skills
- *   plugins      - { codex, claude }: { installed: true, false, or null if unknown }
+ *   plugins      - { codex, claude, copilot }: { installed: true, false, or null if unknown }
+ *   copilotDisabled - true if Copilot turns off servers named honeybadger, null if unknown
  */
 function projectSteps(agents, region, { root, cwd, state, env }) {
-  const { projectFiles = {}, sharedSkills = [], plugins = {} } = state;
+  const { projectFiles = {}, sharedSkills = [], plugins = {}, copilotDisabled = false } = state;
   const byId = Object.fromEntries(agents.map((agent) => [agent.id, agent]));
   const url = MCP_URLS[region];
   const server = region === "eu" ? "the EU MCP server" : "the MCP server";
@@ -365,6 +366,19 @@ function projectSteps(agents, region, { root, cwd, state, env }) {
   if (byId.claude && plugins.claude?.installed) {
     steps.push({ info: "Claude Code also has the Honeybadger plugin, so it will see each skill twice in this project. " +
       `To use only the project's, run: claude plugin uninstall ${PLUGIN}` });
+  }
+  // Copilot prefers the project's skills, but its plugin's server, also named honeybadger, hides the project's.
+  // An EU plugin setup also turned off servers named honeybadger in the user settings.
+  if (byId.copilot && (plugins.copilot?.installed || copilotDisabled === true)) {
+    const plugin = plugins.copilot?.installed;
+    const off = copilotDisabled === true;
+    const why = plugin && off
+      ? "GitHub Copilot CLI also has the Honeybadger plugin and has turned off MCP servers named honeybadger, so it won't start the project's server."
+      : plugin
+        ? "GitHub Copilot CLI also has the Honeybadger plugin, whose MCP server is also named honeybadger, so Copilot uses it instead of the project's."
+        : "GitHub Copilot CLI has turned off MCP servers named honeybadger in your user settings, so it won't start the project's.";
+    const run = [...(plugin ? [`copilot plugin uninstall ${PLUGIN}`] : []), ...(off ? ["copilot mcp enable honeybadger"] : [])];
+    steps.push({ info: `${why} To use the project's, run: ${run.join(" && ")}` });
   }
   if (byId.amp && global) {
     steps.push({ info: "Amp uses the Honeybadger skills in ~/.agents/skills over the project's. To use the project's, delete the honeybadger-* folders there." });
@@ -429,7 +443,7 @@ function projectSteps(agents, region, { root, cwd, state, env }) {
     steps.push({ title: `Add ${server} to Amp`, manual: projectFiles.ampServer ? [ampRemove, amp] : [amp] });
   } else if (byId.amp) {
     if (projectFiles.ampServer) {
-      steps.push({ title: "Removing the project's honeybadger MCP server from Amp", cmd: ampRemove, cwd: root });
+      steps.push({ title: "Removing the project's honeybadger MCP server from Amp", cmd: ampRemove, cwd: root, writes: [".amp/settings.json"] });
     }
     steps.push({ title: `Adding ${server} to Amp`, cmd: amp, cwd: root, writes: [".amp/settings.json"] });
   }

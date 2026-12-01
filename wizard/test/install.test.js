@@ -10,7 +10,7 @@ import {
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import {
-  ampHasServer, commandEnv, homePath, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject, nodeAtLeast,
+  ampHasServer, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject, nodeAtLeast,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -662,4 +662,52 @@ test("homePath shows the home directory as ~", () => {
   assert.equal(homePath("/home/me", "/home/me"), "~");
   assert.equal(homePath("/home/meme/app", "/home/me"), "/home/meme/app");
   assert.equal(homePath("/srv/app", "/home/me"), "/srv/app");
+});
+
+test("project scope notes Copilot's global setup that hides the project's server", () => {
+  const note = (state) => project(on("copilot"), "us", state).find((s) => s.info)?.info;
+  assert.equal(note({}), undefined);
+  assert.equal(note({ plugins: { copilot: { installed: null } }, copilotDisabled: null }), undefined);
+  assert.match(note({ plugins: { copilot: { installed: true } } }), /plugin.*copilot plugin uninstall honeybadger@honeybadger$/s);
+  assert.match(note({ copilotDisabled: true }), /turned off.*copilot mcp enable honeybadger$/s);
+  assert.match(note({ plugins: { copilot: { installed: true } }, copilotDisabled: true }),
+    /copilot plugin uninstall honeybadger@honeybadger && copilot mcp enable honeybadger$/);
+  // Not picked: no note
+  assert.ok(!project(on("cursor"), "us", { plugins: { copilot: { installed: true } } }).some((s) => s.info));
+});
+
+test("Amp's project remove step reports the file it changes", () => {
+  const remove = project(on("amp"), "us", { projectFiles: { ampServer: true } }).find((s) => s.cmd?.join(" ") === "amp mcp remove honeybadger");
+  assert.deepEqual(remove.writes, [".amp/settings.json"]);
+});
+
+test("addMcpServer reports the paths it wrote before a failure", () => {
+  const home = tmp();
+  const dir = tmp();
+  // An unreadable Codex config makes the second agent fail
+  mkdirSync(join(dir, ".codex"));
+  writeFileSync(join(dir, ".codex", "config.toml"), "not = [valid");
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const script = `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    try {
+      addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.us)}, { local: true, cwd: ${JSON.stringify(dir)} });
+      console.log("no error");
+    } catch (err) {
+      console.log(JSON.stringify(err.written));
+    }
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") },
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(out), [join(dir, ".cursor/mcp.json")]);
+});
+
+test("shellQuote keeps paths literal in printed commands", () => {
+  assert.equal(shellQuote("/work/app"), "/work/app");
+  assert.equal(shellQuote("/work/my app"), "'/work/my app'");
+  assert.equal(shellQuote("/work/$app"), "'/work/$app'");
+  assert.equal(shellQuote("it's"), "'it'\\''s'");
+  assert.equal(shellQuote("*"), "'*'");
 });

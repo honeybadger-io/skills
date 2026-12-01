@@ -35,6 +35,7 @@ import {
   projectPaths,
   removeMcpServer,
   repoRoot,
+  shellQuote,
 } from "./install.js";
 
 const IDS = AGENTS.map((agent) => agent.id).join(", ");
@@ -269,6 +270,7 @@ async function wizard(argv) {
         continue;
       }
       p.log.error(err.message);
+      if (err.written) written.push(...err.written);
       if (project) showWritten(root, written);
       return stop("Setup didn't finish. Fix the error above and run the wizard again.", 1);
     }
@@ -396,6 +398,8 @@ async function findState(all, agents, scope, root) {
       },
     };
     if (picked("codex")) state.plugins.codex = findPlugin("codex");
+    if (picked("copilot")) state.plugins.copilot = findPlugin("copilot");
+    if (agents.some((agent) => agent.id === "copilot")) state.copilotDisabled = copilotDisablesHoneybadger();
     if (picked("claude")) state.plugins.claude = findPlugin("claude");
     return state;
   }
@@ -470,6 +474,4 @@ function describe(step) {
   return `  add-mcp: ${step.name} = ${step.url} for ${step.mcp.join(", ")}`;
 }
 
-function quote(arg) {
-  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `"${arg.replaceAll('"', '\\"')}"`;
-}
+const quote = (arg) => shellQuote(arg);
