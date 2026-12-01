@@ -100,6 +100,10 @@ export function parseCopilotPlugins(stdout) {
   }
 }
 
+// This repo on GitHub in any spelling Pi accepts (https://, git:, .git, @ref), and nothing else.
+const REPO_SOURCE = new RegExp(`^(?:(?:git|https?)[:+/]*)?(?:git@)?github\\.com[/:]${REPO}(?:\\.git)?(?:@[^/]*)?/?$`);
+const isRepo = (source) => REPO_SOURCE.test(source);
+
 /**
  * The Honeybadger package sources in `pi list`, which has no JSON output. Only
  * the "User packages" section counts: the wizard installs globally. A local
@@ -116,7 +120,7 @@ export function parsePiPackages(stdout, source) {
     if (!match) continue;
     const listed = match[1].trim();
     const path = lines[i + 1]?.match(/^ {4}(\S.*)$/)?.[1].trim();
-    const ours = listed.includes(REPO) || (path && resolve(path) === resolve(source)) || listed === source;
+    const ours = isRepo(listed) || (path && resolve(path) === resolve(source)) || listed === source;
     if (ours) sources.push(listed);
   }
   return { installed: sources.length > 0, sources };

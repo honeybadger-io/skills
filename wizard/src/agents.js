@@ -256,7 +256,7 @@ export function plan(agents, region, { state = {}, env = process.env } = {}) {
           { title: `Adding the EU MCP server to GitHub Copilot CLI as ${COPILOT_EU_SERVER}`, mcp: ["github-copilot-cli"], name: COPILOT_EU_SERVER, url },
           { title: "Turning off the plugin's US MCP server in GitHub Copilot CLI", cmd: ["copilot", "mcp", "disable", "honeybadger"] },
         ]
-      : copilotUsSteps(servers, copilotDisabled)));
+      : copilotUsSteps(servers, copilotDisabled, "copilot")));
   }
   for (const agent of added) {
     // Keep the region the plugin setup used. Codex's plugin is US-only, but a
@@ -274,7 +274,15 @@ export function plan(agents, region, { state = {}, env = process.env } = {}) {
     }
   }
 
-  if (shared) steps.push(...removalSteps(switched, plugins, servers, copilotDisabled));
+  if (shared) {
+    // Unpicked agents the wizard couldn't check get the commands to run themselves.
+    const unchecked = AGENTS.filter((agent) => agent.plugin && !byId[agent.id] && plugins[agent.id]?.installed === null);
+    steps.push(...removalSteps([...switched, ...unchecked], plugins, servers, copilotDisabled));
+    if (byId.copilot && !byId.copilot.bin && copilotDisabled === true) {
+      // An earlier EU plugin setup turned off servers named honeybadger, and there's no CLI to turn ours on.
+      steps.push({ title: "Turn the honeybadger MCP server back on in GitHub Copilot CLI", manual: [["copilot", "mcp", "enable", "honeybadger"]] });
+    }
+  }
 
   if (byId.other) {
     steps.push({
@@ -319,12 +327,14 @@ function pluginSteps(agents, region, marketplaces, env) {
   for (const id of ["codex", "copilot"]) {
     if (!byId[id]) continue;
     const name = byId[id].name;
-    if (!marketplaces[id]?.includes(MARKETPLACE)) {
+    const known = marketplaces[id] !== undefined;
+    // Codex's marketplace add silently replaces one with the same name, so it only runs when the list shows none.
+    if (known ? !marketplaces[id].includes(MARKETPLACE) : id === "copilot") {
       steps.push({
         title: `Adding the Honeybadger marketplace to ${name}`,
         cmd: [id, "plugin", "marketplace", "add", repoSource(env)],
-        // If the wizard couldn't list the marketplaces, it may already exist; the install below checks.
-        ignoreFailure: marketplaces[id] === undefined,
+        // Copilot's fails if the marketplace exists, which the wizard couldn't check; the install below needs it either way.
+        ignoreFailure: !known,
       });
     }
     steps.push({

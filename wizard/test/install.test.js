@@ -203,7 +203,7 @@ const cmds = (steps) => steps.filter((s) => s.cmd).map((s) => s.cmd.join(" "));
 const mcpSteps = (steps) => steps.filter((s) => s.mcp).map(({ mcp, name, url, remove }) => ({ mcp, name, url, remove }));
 
 test("Codex, Copilot and Pi alone get their plugins, as the README installs them", () => {
-  const steps = plan(on("codex", "copilot", "pi"), "us", { env: {} });
+  const steps = plan(on("codex", "copilot", "pi"), "us", { state: { marketplaces: { codex: [], copilot: [] } }, env: {} });
   assert.deepEqual(cmds(steps), [
     "codex plugin marketplace add honeybadger-io/skills",
     `codex plugin add ${PLUGIN}`,
@@ -407,4 +407,36 @@ test("a plugin agent without its CLI says why it uses ~/.agents/skills, and what
   assert.equal(info([pi]),
     "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.");
   assert.equal(info(on("cursor")), undefined);
+});
+
+test("Codex's marketplace is added only when the list shows it's missing, since adding replaces one", () => {
+  assert.deepEqual(cmds(plan(on("codex"), "us", { env: {} })), [`codex plugin add ${PLUGIN}`]);
+  assert.equal(cmds(plan(on("codex"), "us", { state: { marketplaces: { codex: [] } }, env: {} }))[0],
+    "codex plugin marketplace add honeybadger-io/skills");
+});
+
+test("Copilot back on US keeps honeybadger-eu if turning honeybadger on fails", () => {
+  const state = { marketplaces: { copilot: ["honeybadger"] }, servers: { "github-copilot-cli": [COPILOT_EU_SERVER] }, copilotDisabled: true };
+  const cleanup = plan(on("copilot"), "us", { state, env: {} }).slice(1);
+  assert.deepEqual(cleanup.map((s) => [s.group, s.optional]), [["copilot", true], ["copilot", true]]);
+});
+
+test("Pi matches only this repo's package", () => {
+  for (const source of ["git:github.com/honeybadger-io/skills", "https://github.com/honeybadger-io/skills.git", "git:github.com/honeybadger-io/skills@v1"]) {
+    assert.equal(parsePiPackages(`User packages:\n  ${source}\n`, "/src/skills").installed, true, source);
+  }
+  for (const source of ["../../honeybadger-io/skills-tools", "https://github.com/honeybadger-io/skills-tools", "npm:honeybadger-io/skills"]) {
+    assert.equal(parsePiPackages(`User packages:\n  ${source}\n`, "/src/skills").installed, false, source);
+  }
+});
+
+test("agents the wizard can't fix itself get the commands to run", () => {
+  // Not picked, and its plugin couldn't be checked
+  const unchecked = plan(on("cursor"), "us", { state: { plugins: { codex: { installed: null } } }, env: {} });
+  assert.deepEqual(unchecked.filter((s) => s.manual).map((s) => s.manual), [[["codex", "plugin", "remove", PLUGIN]]]);
+  // Copilot without its CLI, after an EU plugin setup turned honeybadger off
+  const copilot = [{ ...findAgent("copilot"), bin: undefined }];
+  assert.deepEqual(plan(copilot, "us", { state: { copilotDisabled: true }, env: {} }).filter((s) => s.manual).map((s) => s.manual),
+    [[["copilot", "mcp", "enable", "honeybadger"]]]);
+  assert.ok(!plan(copilot, "us", { state: { copilotDisabled: false }, env: {} }).some((s) => s.manual));
 });
