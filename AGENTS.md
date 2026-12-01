@@ -56,7 +56,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:
 
 ## Wizard
 
-`wizard/` is the npm package `@honeybadger-io/wizard`. Claude Code, Codex, Copilot and Pi get their plugins. The other agents get the skills from GitHub through the skills CLI, and so do Codex, Copilot and Pi when the run uses `~/.agents/skills`. Run `npm test` in `wizard/` after changing it.
+`wizard/` is the npm package `@honeybadger-io/wizard`. Claude Code, Codex, Copilot and Pi get their plugins. The other agents get the skills from GitHub through the skills CLI, and so do Codex, Copilot and Pi when the run uses `~/.agents/skills`. With `--scope project`, it writes the skills and MCP config into the repo instead, with no plugins. Run `npm test` in `wizard/` after changing it.
 
 ## Checks
 
