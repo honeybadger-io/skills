@@ -41,6 +41,8 @@ export const PROMPT =
  *   hint     - shown next to the agent in the picker
  *   listName - the name used mid-sentence, if different
  *   plugin   - true if the agent has a Honeybadger plugin the wizard can install
+ *   projectSkills, projectMcp - the skills CLI's and add-mcp's names in project
+ *              scope, if different (Claude Code has no global ones)
  *
  * Every agent but Claude Code reads skills from ~/.agents/skills.
  */
@@ -48,6 +50,8 @@ export const AGENTS = [
   {
     id: "claude",
     name: "Claude Code",
+    projectSkills: "claude-code",
+    projectMcp: "claude-code",
     bins: ["claude"],
     launch: (prompt) => [prompt],
   },
@@ -172,8 +176,11 @@ export function usesSharedFolder(agents, { sharedSkills = [] } = {}) {
  *   servers        - MCP server names in each add-mcp agent's config
  *   copilotDisabled - true if Copilot has turned off servers named honeybadger,
  *                    null if unknown
+ *
+ * With scope "project", see projectSteps.
  */
-export function plan(agents, region, { state = {}, env = process.env } = {}) {
+export function plan(agents, region, { scope = "global", root, cwd = root, state = {}, env = process.env } = {}) {
+  if (scope === "project") return projectSteps(agents, region, { root, cwd, state, env });
   const { marketplaces = {}, plugins = {}, servers = {}, copilotDisabled = false } = state;
   const byId = Object.fromEntries(agents.map((agent) => [agent.id, agent]));
   const url = MCP_URLS[region];
@@ -318,6 +325,133 @@ export function plan(agents, region, { state = {}, env = process.env } = {}) {
     );
   }
 
+  return steps;
+}
+
+/**
+ * Project scope: the skills and MCP config go in the repo at root, for every
+ * agent. No plugins, and nothing outside root changes. Steps that write files
+ * carry the paths they write, relative to root (add-mcp returns its own).
+ *
+ * It never changes global setup. Global setups that load the skills twice, or
+ * instead of the project's, get a note naming the command that removes them.
+ * Copilot, Pi, Gemini and OpenCode prefer the project's copy, so they get none.
+ *
+ * state:
+ *   projectFiles - { githubMcp, mcpJson, ampServer }: whether root has .github/mcp.json and .mcp.json, and
+ *                  whether its Amp settings have a honeybadger server
+ *   sharedSkills - honeybadger-* folders in ~/.agents/skills
+ *   plugins      - { codex, claude, copilot }: { installed: true, false, or null if unknown }
+ *   copilotDisabled - true if Copilot turns off servers named honeybadger, null if unknown
+ */
+function projectSteps(agents, region, { root, cwd, state, env }) {
+  const { projectFiles = {}, sharedSkills = [], plugins = {}, copilotDisabled = false } = state;
+  const byId = Object.fromEntries(agents.map((agent) => [agent.id, agent]));
+  const url = MCP_URLS[region];
+  const server = region === "eu" ? "the EU MCP server" : "the MCP server";
+  const steps = [];
+
+  const global = sharedSkills.length > 0;
+  // Cursor may load both copies too, but that's unverified, so it gets no note.
+  if (byId.codex && global && plugins.codex?.installed) {
+    steps.push({ info: "Codex also has the Honeybadger plugin and the skills in ~/.agents/skills, so it will see each skill more than once in this project. " +
+      `To use only the project's, run: codex plugin remove ${PLUGIN}, then delete the honeybadger-* folders in ~/.agents/skills.` });
+  } else if (byId.codex && global) {
+    steps.push({ info: "Codex also loads the Honeybadger skills in ~/.agents/skills, so it will see each one twice in this project. " +
+      "To use only the project's, delete the honeybadger-* folders there." });
+  } else if (byId.codex && plugins.codex?.installed) {
+    steps.push({ info: "Codex also has the Honeybadger plugin, so it will see each skill twice in this project. " +
+      `To use only the project's, run: codex plugin remove ${PLUGIN}` });
+  }
+  if (byId.claude && plugins.claude?.installed) {
+    steps.push({ info: "Claude Code also has the Honeybadger plugin, so it will see each skill twice in this project. " +
+      `To use only the project's, run: claude plugin uninstall ${PLUGIN}` });
+  }
+  // Copilot prefers the project's skills, but its plugin's server, also named honeybadger, hides the project's.
+  // An EU plugin setup also turned off servers named honeybadger in the user settings.
+  if (byId.copilot && (plugins.copilot?.installed || copilotDisabled === true)) {
+    const plugin = plugins.copilot?.installed;
+    const off = copilotDisabled === true;
+    const why = plugin && off
+      ? "GitHub Copilot CLI also has the Honeybadger plugin and has turned off MCP servers named honeybadger, so it won't start the project's server."
+      : plugin
+        ? "GitHub Copilot CLI also has the Honeybadger plugin, whose MCP server is also named honeybadger, so Copilot uses it instead of the project's."
+        : "GitHub Copilot CLI has turned off MCP servers named honeybadger in your user settings, so it won't start the project's.";
+    const run = [...(plugin ? [`copilot plugin uninstall ${PLUGIN}`] : []), ...(off ? ["copilot mcp enable honeybadger"] : [])];
+    steps.push({ info: `${why} To use the project's, run: ${run.join(" && ")}` });
+  }
+  if (byId.amp && global) {
+    steps.push({ info: "Amp uses the Honeybadger skills in ~/.agents/skills over the project's. To use the project's, delete the honeybadger-* folders there." });
+  }
+
+  const skills = agents.filter((agent) => agent.projectSkills ?? agent.skills);
+  if (skills.length > 0) {
+    steps.push({
+      title: `Installing the Honeybadger skills for ${list(skills)}`,
+      cmd: ["npx", "-y", SKILLS_CLI, "add", repoSource(env),
+        "--agent", ...skills.map((agent) => agent.projectSkills ?? agent.skills), "--skill", "*", "--yes"],
+      env: { DISABLE_TELEMETRY: "1" },
+      cwd: root,
+      // With Claude Code alone, the skills CLI copies the skills into .claude/skills. With other agents too,
+      // it links them there from .agents/skills.
+      writes: [...(skills.some((agent) => agent.id !== "claude") ? [".agents/skills"] : []),
+        ...(byId.claude ? [".claude/skills"] : []), "skills-lock.json"],
+    });
+  }
+
+  // add-mcp won't create .mcp.json beside .github/mcp.json: Copilot would stop reading the latter.
+  const shadowed = projectFiles.githubMcp && !projectFiles.mcpJson;
+  const mcp = agents.filter((agent) => (agent.projectMcp ?? agent.mcp) && !(shadowed && agent.id === "claude"));
+  if (mcp.length > 0) {
+    steps.push({
+      title: `Adding ${server} to ${list(mcp)}`,
+      mcp: mcp.map((agent) => agent.projectMcp ?? agent.mcp),
+      name: "honeybadger",
+      url,
+      local: true,
+      cwd: root,
+    });
+  }
+  if (shadowed && byId.claude) {
+    steps.push({
+      title: `Add ${server} to Claude Code`,
+      snippet: JSON.stringify({ mcpServers: { honeybadger: { type: "http", url } } }, null, 2),
+      url,
+      note: "Claude Code reads project MCP servers from .mcp.json, but this project has .github/mcp.json. " +
+        "Once .mcp.json exists, Copilot stops reading .github/mcp.json. " +
+        "Move the servers from .github/mcp.json into .mcp.json, then add this one:",
+    });
+  }
+
+  if (byId.other) {
+    steps.push({
+      title: `Add ${server} to your other agent`,
+      snippet: JSON.stringify({ mcpServers: { honeybadger: { type: "http", url } } }, null, 2),
+      url,
+    });
+  }
+
+  if (byId.pi) {
+    steps.push({ title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]] });
+  }
+
+  // amp mcp add refuses an existing name. amp mcp remove has no --workspace flag: it checks the project's
+  // settings first, then falls back to the global ones, so it only runs when the project has the server.
+  const amp = ["amp", "mcp", "add", "--workspace", "honeybadger", url];
+  const ampRemove = ["amp", "mcp", "remove", "honeybadger"];
+  if (byId.amp && !byId.amp.bin) {
+    steps.push({ title: `Add ${server} to Amp`, manual: projectFiles.ampServer ? [ampRemove, amp] : [amp] });
+  } else if (byId.amp) {
+    if (projectFiles.ampServer) {
+      steps.push({ title: "Removing the project's honeybadger MCP server from Amp", cmd: ampRemove, cwd: root, writes: [".amp/settings.json"] });
+    }
+    steps.push({ title: `Adding ${server} to Amp`, cmd: amp, cwd: root, writes: [".amp/settings.json"] });
+  }
+
+  // Run from a subdirectory, the commands for the user need the root: Amp's --workspace uses the current directory.
+  if (cwd !== root) {
+    for (const step of steps.filter((step) => step.manual)) step.manual = [["cd", root], ...step.manual];
+  }
   return steps;
 }
 

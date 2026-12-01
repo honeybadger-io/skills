@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
 import {
   AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, piSource, plan, repoSource, usesSharedFolder,
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import {
-  commandEnv, copilotDisablesHoneybadger, findBin, honeybadgerSkillsIn, isCI, looksLikeProject, nodeAtLeast,
-  parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
+  ampHasServer, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject, nodeAtLeast,
+  parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hb-wizard-"));
@@ -36,6 +37,27 @@ test("addMcpServer keeps other servers and replaces ours", () => {
     other: { url: "https://example.com/mcp" },
     honeybadger: { url: MCP_URLS.us },
   });
+});
+
+test("addMcpServer writes project files when local, and returns their paths", () => {
+  const home = tmp();
+  const dir = tmp();
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const script = `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    const options = { local: true, cwd: ${JSON.stringify(dir)} };
+    addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.eu)}, options);
+    addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.eu)}, options);
+    const paths = addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.us)}, options);
+    console.log(JSON.stringify(paths));
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") },
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(out), [join(dir, ".cursor/mcp.json"), join(dir, ".codex/config.toml"), join(dir, ".pi/mcp.json")]);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, ".cursor/mcp.json"), "utf8")).mcpServers, { honeybadger: { url: MCP_URLS.us } });
+  for (const name of [".cursor", ".codex", ".pi"]) assert.ok(!existsSync(join(home, name)), name);
 });
 
 test("findBin returns the first bin on PATH", { skip: process.platform === "win32" }, () => {
@@ -458,4 +480,253 @@ test("agents the wizard can't fix itself get the commands to run", () => {
   assert.deepEqual(plan(copilot, "us", { state: { copilotDisabled: true }, env: {} }).filter((s) => s.manual).map((s) => s.manual),
     [[["copilot", "mcp", "enable", "honeybadger"]]]);
   assert.ok(!plan(copilot, "us", { state: { copilotDisabled: false }, env: {} }).some((s) => s.manual));
+});
+
+// Project scope: skills and MCP config in the repo, no plugins
+
+const project = (agents, region = "us", state = {}) => plan(agents, region, { scope: "project", root: "/r", state, env: {} });
+
+test("project scope installs every agent's skills in the repo with one skills CLI run", () => {
+  const installs = skillsInstall(project(on("claude", "codex", "cursor", "copilot", "pi")));
+  assert.equal(installs.length, 1);
+  assert.deepEqual(installs[0].cmd, [
+    "npx", "-y", SKILLS_CLI, "add", REPO,
+    "--agent", "claude-code", "codex", "cursor", "github-copilot", "pi", "--skill", "*", "--yes",
+  ]);
+  assert.equal(installs[0].env.DISABLE_TELEMETRY, "1");
+  assert.equal(installs[0].cwd, "/r");
+  assert.deepEqual(installs[0].writes, [".agents/skills", ".claude/skills", "skills-lock.json"]);
+  assert.deepEqual(skillsInstall(project(on("codex")))[0].writes, [".agents/skills", "skills-lock.json"]);
+  // The skills CLI copies Claude Code's skills straight into .claude/skills when it's the only agent
+  assert.deepEqual(skillsInstall(project(on("claude")))[0].writes, [".claude/skills", "skills-lock.json"]);
+});
+
+test("project scope writes each agent's MCP config locally", () => {
+  const mcp = project(on("claude", "codex", "cursor", "copilot", "pi")).filter((s) => s.mcp);
+  assert.equal(mcp.length, 1);
+  assert.deepEqual(mcp[0].mcp, ["claude-code", "codex", "cursor", "github-copilot-cli", "pi"]);
+  assert.equal(mcp[0].local, true);
+  assert.equal(mcp[0].cwd, "/r");
+  assert.equal(mcp[0].url, MCP_URLS.us);
+  assert.equal(mcp[0].name, "honeybadger");
+  // The summary title says it's for this project
+  assert.equal(mcp[0].title, "Adding the MCP server to Claude Code, Codex, Cursor, GitHub Copilot CLI, and Pi");
+  assert.equal(project(on("cursor"), "eu").find((s) => s.mcp).url, MCP_URLS.eu);
+});
+
+test("project scope never installs or removes plugins", () => {
+  const state = {
+    plugins: { codex: { installed: true }, copilot: { installed: true }, pi: { installed: true, sources: ["x"] }, claude: { installed: true } },
+    servers: { "github-copilot-cli": [COPILOT_EU_SERVER] },
+    copilotDisabled: true,
+    marketplaces: {},
+  };
+  for (const agents of [everyone(), on("codex", "copilot", "pi"), AGENTS.map((a) => ({ ...a, bin: undefined }))]) {
+    const steps = project(agents, "us", state);
+    for (const step of steps) {
+      const words = [...(step.cmd ?? []), ...(step.manual ?? []).flat()];
+      assert.ok(!words.some((w) => ["plugin", "enable", "disable", "install"].includes(w)), JSON.stringify(step));
+      if (step.mcp) assert.equal(step.local, true);
+      assert.ok(!step.remove);
+    }
+  }
+});
+
+test("project scope gives Amp a workspace server", () => {
+  const steps = project(on("amp"));
+  assert.deepEqual(steps.filter((s) => s.cmd?.[0] === "amp").map((s) => s.cmd.join(" ")), [`amp mcp add --workspace honeybadger ${MCP_URLS.us}`]);
+  const amp = steps.find((s) => s.cmd?.[0] === "amp");
+  assert.equal(amp.cwd, "/r");
+  assert.deepEqual(amp.writes, [".amp/settings.json"]);
+  // amp mcp add refuses an existing name. amp mcp remove has no --workspace and falls back to the global
+  // settings, so it only runs when the project already has the server.
+  const again = project(on("amp"), "us", { projectFiles: { ampServer: true } }).filter((s) => s.cmd?.[0] === "amp");
+  assert.deepEqual(again.map((s) => s.cmd.join(" ")), ["amp mcp remove honeybadger", `amp mcp add --workspace honeybadger ${MCP_URLS.us}`]);
+  assert.equal(again[0].cwd, "/r");
+  assert.ok(!again[0].ignoreFailure);
+  const manual = project([{ ...findAgent("amp"), bin: undefined }]);
+  assert.ok(!cmds(manual).some((c) => c.startsWith("amp")));
+  assert.deepEqual(manual.find((s) => s.manual).manual, [["amp", "mcp", "add", "--workspace", "honeybadger", MCP_URLS.us]]);
+  assert.deepEqual(project([{ ...findAgent("amp"), bin: undefined }], "us", { projectFiles: { ampServer: true } }).find((s) => s.manual).manual,
+    [["amp", "mcp", "remove", "honeybadger"], ["amp", "mcp", "add", "--workspace", "honeybadger", MCP_URLS.us]]);
+});
+
+test("ampHasServer reads the project's Amp settings", () => {
+  const dir = tmp();
+  assert.equal(ampHasServer(dir), false);
+  mkdirSync(join(dir, ".amp"));
+  writeFileSync(join(dir, ".amp", "settings.json"), JSON.stringify({ "amp.mcpServers": { other: {} } }));
+  assert.equal(ampHasServer(dir), false);
+  writeFileSync(join(dir, ".amp", "settings.json"), JSON.stringify({ "amp.mcpServers": { honeybadger: { url: "x" } } }));
+  assert.equal(ampHasServer(dir), true);
+});
+
+test("Claude Code doesn't create .mcp.json beside .github/mcp.json", () => {
+  const steps = project(on("claude", "copilot"), "us", { projectFiles: { githubMcp: true, mcpJson: false } });
+  assert.deepEqual(steps.find((s) => s.mcp).mcp, ["github-copilot-cli"]);
+  const snippet = steps.find((s) => s.snippet);
+  assert.match(snippet.title, /Claude Code/);
+  assert.equal(snippet.url, MCP_URLS.us);
+  // Claude Code alone: no add-mcp step at all
+  assert.ok(!project(on("claude"), "us", { projectFiles: { githubMcp: true, mcpJson: false } }).some((s) => s.mcp));
+  // With .mcp.json already there, add-mcp writes it as usual
+  assert.deepEqual(project(on("claude", "copilot"), "us", { projectFiles: { githubMcp: true, mcpJson: true } }).find((s) => s.mcp).mcp,
+    ["claude-code", "github-copilot-cli"]);
+});
+
+test("project scope keeps the Other agent snippet and Pi's login", () => {
+  const steps = project([...on("pi"), { ...findAgent("other"), bin: undefined }]);
+  assert.ok(steps.some((s) => s.snippet && s.title.includes("other agent")));
+  assert.ok(steps.some((s) => s.manual?.[0].join(" ") === "pi mcp login honeybadger"));
+});
+
+test("global scope is unchanged", () => {
+  assert.deepEqual(plan(on("codex", "cursor"), "us", { env: {} }), plan(on("codex", "cursor"), "us", { scope: "global", env: {} }));
+});
+
+test("project scope notes global setups that load the skills twice", () => {
+  const state = { sharedSkills: ["honeybadger-alarms"], plugins: { codex: { installed: true }, claude: { installed: true } } };
+  const steps = project(on("codex", "claude", "amp", "copilot", "pi", "cursor"), "us", state);
+  const notes = steps.filter((s) => s.info).map((s) => s.info);
+  assert.equal(notes.length, 3);
+  // One Codex note for both global setups
+  assert.ok(notes.some((n) => n.startsWith("Codex also has the Honeybadger plugin and the skills in ~/.agents/skills")));
+  for (const start of ["Claude Code also has", "Amp uses"]) assert.ok(notes.some((n) => n.startsWith(start)), start);
+  // Claude Code uses one server for one URL, the project's once approved
+  assert.ok(!notes.some((n) => n.includes("two Honeybadger MCP servers")));
+  // Cursor's behavior with both copies is unverified, so no note
+  assert.ok(!notes.some((n) => /Copilot|Pi\b|Cursor/.test(n)));
+  const codex = (state) => project(on("codex"), "us", state).find((s) => s.info).info;
+  assert.match(codex({ sharedSkills: ["honeybadger-alarms"] }), /^Codex also loads the Honeybadger skills in ~\/\.agents\/skills/);
+  assert.match(codex({ plugins: { codex: { installed: true } } }), /^Codex also has the Honeybadger plugin, so/);
+  assert.ok(notes.some((n) => n.includes(`codex plugin remove ${PLUGIN}`)));
+  assert.ok(notes.some((n) => n.includes(`claude plugin uninstall ${PLUGIN}`)));
+  // Notes come before the skills step
+  assert.ok(steps.findIndex((s) => s.info) < steps.findIndex((s) => s.cmd));
+  // Only for picked agents
+  assert.ok(!project(on("cursor"), "us", state).some((s) => s.info?.startsWith("Codex")));
+});
+
+test("project scope adds no notes without a global setup", () => {
+  assert.ok(!project(everyone()).some((s) => s.info));
+  assert.ok(!project(everyone(), "us", { plugins: { codex: { installed: false }, claude: { installed: null } } }).some((s) => s.info));
+});
+
+test("parseClaudePlugins", () => {
+  const list = (scope, enabled = true) => JSON.stringify([{ id: PLUGIN, scope, enabled }, { id: "other@x", scope: "user", enabled: true }]);
+  assert.deepEqual(parseClaudePlugins(list("user")), { installed: true });
+  assert.deepEqual(parseClaudePlugins(list("user", false)), { installed: false });
+  assert.deepEqual(parseClaudePlugins(list("project")), { installed: false });
+  assert.equal(parseClaudePlugins("nope"), null);
+  assert.equal(parseClaudePlugins("{}"), null);
+});
+
+test("repoRoot finds the git root from a subdirectory, or keeps the directory outside git", () => {
+  const dir = tmp();
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  mkdirSync(join(dir, "a", "b"), { recursive: true });
+  assert.equal(repoRoot(join(dir, "a", "b")), realpathSync(dir));
+  const plain = tmp();
+  assert.equal(repoRoot(plain), plain);
+});
+
+test("--scope rejects unknown values", () => {
+  const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
+  let result;
+  try {
+    execFileSync(process.execPath, [wizard, "--scope", "team"], { encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: tmp() } });
+  } catch (err) {
+    result = err;
+  }
+  assert.equal(result?.status, 1);
+  assert.match(result.stderr, /Unknown scope "team"\. Use global or project\./);
+});
+
+test("projectPaths lists written files relative to the root, once each", () => {
+  assert.deepEqual(
+    projectPaths("/r", [".agents/skills", "skills-lock.json", "/r/.cursor/mcp.json", "/r/.mcp.json", "/r/.mcp.json", ".agents/skills"]),
+    [".agents/skills", "skills-lock.json", ".cursor/mcp.json", ".mcp.json"],
+  );
+});
+
+test("from a subdirectory, project commands for the user start at the root", () => {
+  const steps = plan([...on("pi"), { ...findAgent("amp"), bin: undefined }], "us", { scope: "project", root: "/r", cwd: "/r/sub", state: {}, env: {} });
+  assert.deepEqual(steps.filter((s) => s.manual).map((s) => s.manual[0]), [["cd", "/r"], ["cd", "/r"]]);
+  assert.deepEqual(steps.find((s) => s.manual && s.title.includes("Amp")).manual.slice(1), [["amp", "mcp", "add", "--workspace", "honeybadger", MCP_URLS.us]]);
+  // At the root, no cd
+  const atRoot = plan(on("pi"), "us", { scope: "project", root: "/r", cwd: "/r", state: {}, env: {} });
+  assert.deepEqual(atRoot.find((s) => s.manual).manual, [["pi", "mcp", "login", "honeybadger"]]);
+});
+
+test("homePath shows the home directory as ~", () => {
+  assert.equal(homePath("/home/me/app", "/home/me"), "~/app");
+  assert.equal(homePath("/home/me", "/home/me"), "~");
+  assert.equal(homePath("/home/meme/app", "/home/me"), "/home/meme/app");
+  assert.equal(homePath("/srv/app", "/home/me"), "/srv/app");
+});
+
+test("project scope notes Copilot's global setup that hides the project's server", () => {
+  const note = (state) => project(on("copilot"), "us", state).find((s) => s.info)?.info;
+  assert.equal(note({}), undefined);
+  assert.equal(note({ plugins: { copilot: { installed: null } }, copilotDisabled: null }), undefined);
+  assert.match(note({ plugins: { copilot: { installed: true } } }), /plugin.*copilot plugin uninstall honeybadger@honeybadger$/s);
+  assert.match(note({ copilotDisabled: true }), /turned off.*copilot mcp enable honeybadger$/s);
+  assert.match(note({ plugins: { copilot: { installed: true } }, copilotDisabled: true }),
+    /copilot plugin uninstall honeybadger@honeybadger && copilot mcp enable honeybadger$/);
+  // Not picked: no note
+  assert.ok(!project(on("cursor"), "us", { plugins: { copilot: { installed: true } } }).some((s) => s.info));
+});
+
+test("Amp's project remove step reports the file it changes", () => {
+  const remove = project(on("amp"), "us", { projectFiles: { ampServer: true } }).find((s) => s.cmd?.join(" ") === "amp mcp remove honeybadger");
+  assert.deepEqual(remove.writes, [".amp/settings.json"]);
+});
+
+test("addMcpServer reports the paths it wrote before a failure", () => {
+  const home = tmp();
+  const dir = tmp();
+  // An unreadable Codex config makes the second agent fail
+  mkdirSync(join(dir, ".codex"));
+  writeFileSync(join(dir, ".codex", "config.toml"), "not = [valid");
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const script = `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    try {
+      addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.us)}, { local: true, cwd: ${JSON.stringify(dir)} });
+      console.log("no error");
+    } catch (err) {
+      console.log(JSON.stringify(err.written));
+    }
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") },
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(out), [join(dir, ".cursor/mcp.json")]);
+});
+
+test("shellQuote keeps paths literal in printed commands", () => {
+  assert.equal(shellQuote("/work/app", "linux"), "/work/app");
+  assert.equal(shellQuote("/work/my app", "linux"), "'/work/my app'");
+  assert.equal(shellQuote("/work/$app", "darwin"), "'/work/$app'");
+  assert.equal(shellQuote("it's", "linux"), "'it'\\''s'");
+  assert.equal(shellQuote("*", "linux"), "'*'");
+  // Windows shells don't take single quotes
+  assert.equal(shellQuote("C:\\my app", "win32"), '"C:\\my app"');
+});
+
+test("project scope refuses a project root that is the home directory", () => {
+  const home = tmp();
+  execFileSync("git", ["init", "-q"], { cwd: home });
+  mkdirSync(join(home, "app"));
+  const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
+  let result;
+  try {
+    execFileSync(process.execPath, [wizard, "--scope", "project", "--agent", "codex", "--yes", "--dry-run"],
+      { cwd: join(home, "app"), encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") } });
+  } catch (err) {
+    result = err;
+  }
+  assert.equal(result?.status, 1);
+  assert.match(result.stdout + result.stderr, /home directory/);
 });

@@ -1,32 +1,40 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import spawn from "cross-spawn";
 import { listInstalledServers, removeServer, upsertServer } from "add-mcp";
 import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 
-/** Adds the MCP server to each add-mcp agent, replacing one with the same name. */
-export function addMcpServer(agents, name, url) {
+/**
+ * Adds the MCP server to each add-mcp agent, replacing one with the same name.
+ * With local, writes each agent's project config under cwd. Returns the paths written.
+ */
+export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
+  const written = [];
   for (const agent of agents) {
-    const result = upsertServer(agent, name, { type: "http", url });
+    const result = upsertServer(agent, name, { type: "http", url }, { local, cwd });
     if (!result.success) {
-      throw new Error(`Couldn't update ${result.path}: ${result.error}`);
+      // The paths already written, so the wizard can still list them
+      throw Object.assign(new Error(`Couldn't update ${result.path}: ${result.error}`), { written });
     }
+    written.push(result.path);
   }
+  return written;
 }
 
 /** Removes the MCP server from each add-mcp agent's config, if it's there. */
-export function removeMcpServer(agents, name) {
+export function removeMcpServer(agents, name, { local = false, cwd } = {}) {
   for (const agent of agents) {
-    const result = removeServer(agent, name);
+    const result = removeServer(agent, name, { local, cwd });
     if (!result.success) {
       throw new Error(`Couldn't update ${result.path}: ${result.error}`);
     }
   }
 }
 
-/** MCP server names in each add-mcp agent's global config. An agent whose config can't be read is left out. */
-export async function mcpServerNames(agents) {
-  const found = await listInstalledServers({ global: true, agents });
+/** MCP server names in each add-mcp agent's config (global, or the project's with local). An agent whose config can't be read is left out. */
+export async function mcpServerNames(agents, { local = false, cwd } = {}) {
+  const found = await listInstalledServers({ global: !local, cwd, agents });
   return Object.fromEntries(
     found.filter((entry) => !entry.error).map((entry) => [entry.agentType, entry.servers.map((s) => s.serverName)]),
   );
@@ -71,6 +79,17 @@ export function parseMarketplaces(stdout) {
     const json = JSON.parse(stdout);
     const list = Array.isArray(json) ? json : json.marketplaces;
     return Array.isArray(list) ? list.map((marketplace) => marketplace.name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `claude plugin list --json` shows the Honeybadger plugin installed for the user and turned on. */
+export function parseClaudePlugins(stdout) {
+  try {
+    const plugins = JSON.parse(stdout);
+    if (!Array.isArray(plugins)) return null;
+    return { installed: plugins.some((plugin) => plugin.id === PLUGIN && plugin.scope === "user" && plugin.enabled) };
   } catch {
     return null;
   }
@@ -177,6 +196,46 @@ export function findBin(bins, path = process.env.PATH ?? "") {
 /** True when running in CI. Some CI systems give jobs a terminal, so a TTY check alone isn't enough. */
 export function isCI(env = process.env) {
   return Boolean(env.CI) && env.CI !== "false" && env.CI !== "0";
+}
+
+/** Whether the project's Amp settings have a honeybadger MCP server. False if they can't be read. */
+export function ampHasServer(root) {
+  try {
+    const servers = JSON.parse(readFileSync(join(root, ".amp", "settings.json"), "utf8"))["amp.mcpServers"];
+    return Boolean(servers && Object.hasOwn(servers, "honeybadger"));
+  } catch {
+    return false;
+  }
+}
+
+/** The root of the git repo containing cwd, or cwd outside one. */
+export function repoRoot(cwd) {
+  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  const root = result.status === 0 ? result.stdout.trim() : "";
+  // resolve() turns git's C:/ paths into the platform's own form
+  return root ? resolve(root) : cwd;
+}
+
+/** path with the home directory shown as ~. */
+export function homePath(path, home = homedir()) {
+  const rel = relative(home, path);
+  if (rel === "") return "~";
+  return rel.startsWith("..") || isAbsolute(rel) ? path : join("~", rel);
+}
+
+/**
+ * arg as the shell reads it literally: single quotes on macOS and Linux, so a
+ * path with $ or spaces stays as it is. Windows shells don't take single quotes.
+ */
+export function shellQuote(arg, platform = process.platform) {
+  if (/^[\w@%+=:,./-]+$/.test(arg)) return arg;
+  if (platform === "win32") return `"${arg.replaceAll('"', '\\"')}"`;
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
+/** paths (relative to root, or absolute) relative to root, without duplicates, in order. */
+export function projectPaths(root, paths) {
+  return [...new Set(paths.map((path) => relative(root, resolve(root, path))))];
 }
 
 /** True if dir looks like an app: a git repo or a common dependency manifest. */
