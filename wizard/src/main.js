@@ -241,7 +241,8 @@ async function wizard(argv) {
         step.title,
       );
     } else {
-      p.note(step.manual.map((cmd) => cmd.map(quote).join(" ")).join("\n"), `${step.title} by running`);
+      // && so a failed command stops the rest when they're pasted together
+      p.note(step.manual.map((cmd) => cmd.map(quote).join(" ")).join(" &&\n"), `${step.title} by running`);
     }
   }
   if (claude && !dryRun) {

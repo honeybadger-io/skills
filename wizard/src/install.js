@@ -121,8 +121,9 @@ export function parsePiPackages(stdout, source) {
     const listed = match[1].trim();
     const path = lines[i + 1]?.match(/^ {4}(\S.*)$/)?.[1].trim();
     const ours = isRepo(listed) || (path && resolve(path) === resolve(source)) || listed === source;
-    // pi remove resolves a relative path from the current directory, not from where Pi stored it
-    if (ours) sources.push(path ? resolve(path) : listed);
+    // pi remove resolves a relative path from the current directory, not from where Pi stored it. Below a Git
+    // package, the path is Pi's clone, which pi remove would treat as a different, local source.
+    if (ours) sources.push(isRepo(listed) || !path ? listed : resolve(path));
   }
   return { installed: sources.length > 0, sources };
 }

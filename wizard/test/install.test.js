@@ -370,6 +370,11 @@ test("parsers read each CLI's list output, and return null for anything else", (
     parsePiPackages("User packages:\n  ../../src/skills\n    /src/skills\n", "/src/skills"),
     { installed: true, sources: ["/src/skills"] },
   );
+  // A Git package is listed with Pi's clone below it; pi remove needs the Git source
+  assert.deepEqual(
+    parsePiPackages(`User packages:\n  ${github}\n    /home/me/.pi/agent/git/github.com/honeybadger-io/skills\n`, "/src/skills"),
+    { installed: true, sources: [github] },
+  );
   // Only global packages count
   assert.deepEqual(parsePiPackages(`Project packages:\n  ${github}\n`, github), { installed: false, sources: [] });
   assert.equal(parsePiPackages("something new\n", github), null);
