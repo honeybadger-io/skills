@@ -47,17 +47,20 @@ has one):
 - **No account** → sign up at https://app.honeybadger.io/users/sign_up, or in the EU region
   (https://eu-app.honeybadger.io/users/sign_up) if their data must stay in the
   EU (https://docs.honeybadger.io/resources/data-residency/). Signup can't be
-  done from the agent.
+  done from the agent. Ask them to tell you when they're done, then connect the MCP
+  server for the region they signed up in.
 - **MCP not installed** → add the hosted server: `https://mcp.honeybadger.io/mcp` (US) or
   `https://eu-mcp.honeybadger.io/mcp` (EU). Each endpoint only accepts accounts from its own
   region. Claude Code:
   `claude mcp add --transport http honeybadger "https://mcp.honeybadger.io/mcp"`.
-  Other clients: https://docs.honeybadger.io/resources/mcp.md.
+  Other clients: https://docs.honeybadger.io/tools/mcp.md. A server added now usually
+  loads only after the agent reloads or restarts.
 - **Installed but not authorized** → the first connection opens a browser authorization
   where the user picks the account and read-only or read-write access. Tell them how to
   trigger it in your harness.
 
-Re-run the probe once they're connected.
+Re-run the probe once they're connected. Starting the same request again in a new session is
+safe: the probe and the repo check pick up where things stand.
 
 ## 3. Route
 
