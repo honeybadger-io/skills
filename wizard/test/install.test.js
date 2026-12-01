@@ -433,7 +433,13 @@ test("Pi matches only this repo's package", () => {
 test("agents the wizard can't fix itself get the commands to run", () => {
   // Not picked, and its plugin couldn't be checked
   const unchecked = plan(on("cursor"), "us", { state: { plugins: { codex: { installed: null } } }, env: {} });
-  assert.deepEqual(unchecked.filter((s) => s.manual).map((s) => s.manual), [[["codex", "plugin", "remove", PLUGIN]]]);
+  assert.deepEqual(unchecked.filter((s) => s.manual).map((s) => s.manual), [[
+    ["codex", "mcp", "add", "honeybadger", "--url", MCP_URLS.us],
+    ["codex", "plugin", "remove", PLUGIN],
+  ]]);
+  // An existing Codex entry already sets its server
+  const withEntry = plan(on("cursor"), "us", { state: { plugins: { codex: { installed: null } }, servers: { codex: ["honeybadger"] } }, env: {} });
+  assert.deepEqual(withEntry.find((s) => s.manual).manual, [["codex", "plugin", "remove", PLUGIN]]);
   // An unpicked Copilot keeps the server its plugin setup used
   const copilotManual = (servers) =>
     plan(on("cursor"), "us", { state: { plugins: { copilot: { installed: null } }, servers }, env: {} }).find((s) => s.manual).manual;

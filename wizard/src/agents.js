@@ -365,7 +365,10 @@ function removalSteps(agents, plugins, servers, copilotDisabled) {
     if (found?.installed === null) {
       steps.push({
         title: `The wizard couldn't check ${agent.name} for the Honeybadger plugin. If it has it, remove it`,
-        manual: agent.id !== "copilot" ? remove : agent.unpicked
+        manual: agent.id === "codex" && agent.unpicked && !servers.codex?.includes("honeybadger")
+          // Its plugin may be its only server, which was US
+          ? [["codex", "mcp", "add", "honeybadger", "--url", MCP_URLS.us], ...remove]
+          : agent.id !== "copilot" ? remove : agent.unpicked
           // The wizard wrote no server for it, so keep the one its plugin setup used: honeybadger-eu, or the plugin's US one.
           ? (servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER)
               ? remove

@@ -221,11 +221,11 @@ async function wizard(argv) {
         // The rest of its group depends on it
         const skipped = step.group ? auto.slice(i + 1).filter((later) => later.group === step.group) : [];
         if (step.group) failed.add(step.group);
+        // add-mcp steps carry the CLI command that does the same, for the user to run
+        const todo = [step, ...skipped].map((later) => later.cmd ?? later.command).filter(Boolean);
         p.log.warn(
-          `${err.message}\nThe wizard went on without this step. Run it yourself` +
-            (skipped.length > 0
-              ? `, then these:\n${skipped.map((later) => `  $ ${(later.cmd ?? later.command).map(quote).join(" ")}`).join("\n")}`
-              : "."),
+          [`${err.message}`, "The wizard went on without this step. Run these yourself:", ...todo.map((cmd) => `  $ ${cmd.map(quote).join(" ")}`)]
+            .join("\n"),
         );
         continue;
       }
