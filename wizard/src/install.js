@@ -101,7 +101,7 @@ export function parseCopilotPlugins(stdout) {
 }
 
 // This repo on GitHub in any spelling Pi accepts (https://, git:, .git, @ref), and nothing else.
-const REPO_SOURCE = new RegExp(`^(?:(?:git|https?)[:+/]*)?(?:git@)?github\\.com[/:]${REPO}(?:\\.git)?(?:@[^/]*)?/?$`);
+const REPO_SOURCE = new RegExp(`^(?:(?:git|https?)[:+/]*)?(?:git@)?github\\.com[/:]${REPO}(?:\\.git)?(?:@\\S+)?/?$`);
 const isRepo = (source) => REPO_SOURCE.test(source);
 
 /**
@@ -121,7 +121,8 @@ export function parsePiPackages(stdout, source) {
     const listed = match[1].trim();
     const path = lines[i + 1]?.match(/^ {4}(\S.*)$/)?.[1].trim();
     const ours = isRepo(listed) || (path && resolve(path) === resolve(source)) || listed === source;
-    if (ours) sources.push(listed);
+    // pi remove resolves a relative path from the current directory, not from where Pi stored it
+    if (ours) sources.push(path ? resolve(path) : listed);
   }
   return { installed: sources.length > 0, sources };
 }

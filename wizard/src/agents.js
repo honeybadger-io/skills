@@ -372,7 +372,7 @@ function removalSteps(agents, plugins, servers, copilotDisabled) {
           // The wizard wrote no server for it, so keep the one its plugin setup used: honeybadger-eu, or the plugin's US one.
           ? (servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER)
               ? remove
-              : [...remove, ["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us]])
+              : [["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us], ...remove])
           : [...remove, ["copilot", "mcp", "enable", "honeybadger"], ["copilot", "mcp", "remove", COPILOT_EU_SERVER]],
       });
     } else if (found?.installed) {

@@ -368,7 +368,7 @@ test("parsers read each CLI's list output, and return null for anything else", (
   // A checkout is listed by a path relative to Pi's settings, then the resolved path
   assert.deepEqual(
     parsePiPackages("User packages:\n  ../../src/skills\n    /src/skills\n", "/src/skills"),
-    { installed: true, sources: ["../../src/skills"] },
+    { installed: true, sources: ["/src/skills"] },
   );
   // Only global packages count
   assert.deepEqual(parsePiPackages(`Project packages:\n  ${github}\n`, github), { installed: false, sources: [] });
@@ -422,7 +422,7 @@ test("Copilot back on US keeps honeybadger-eu if turning honeybadger on fails", 
 });
 
 test("Pi matches only this repo's package", () => {
-  for (const source of ["git:github.com/honeybadger-io/skills", "https://github.com/honeybadger-io/skills.git", "git:github.com/honeybadger-io/skills@v1"]) {
+  for (const source of ["git:github.com/honeybadger-io/skills", "https://github.com/honeybadger-io/skills.git", "git:github.com/honeybadger-io/skills@v1", "https://github.com/honeybadger-io/skills@joshuap/wizard-plugins"]) {
     assert.equal(parsePiPackages(`User packages:\n  ${source}\n`, "/src/skills").installed, true, source);
   }
   for (const source of ["../../honeybadger-io/skills-tools", "https://github.com/honeybadger-io/skills-tools", "npm:honeybadger-io/skills"]) {
@@ -445,8 +445,8 @@ test("agents the wizard can't fix itself get the commands to run", () => {
     plan(on("cursor"), "us", { state: { plugins: { copilot: { installed: null } }, servers }, env: {} }).find((s) => s.manual).manual;
   assert.deepEqual(copilotManual({ "github-copilot-cli": [COPILOT_EU_SERVER] }), [["copilot", "plugin", "uninstall", PLUGIN]]);
   assert.deepEqual(copilotManual({}), [
-    ["copilot", "plugin", "uninstall", PLUGIN],
     ["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us],
+    ["copilot", "plugin", "uninstall", PLUGIN],
   ]);
   // Copilot without its CLI, after an EU plugin setup turned honeybadger off
   const copilot = [{ ...findAgent("copilot"), bin: undefined }];
