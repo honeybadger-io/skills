@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -160,6 +160,11 @@ async function wizard(argv) {
         ));
   if (scope === undefined) return stop();
   const project = scope === "project";
+  // A home directory that is a git repo (dotfiles) would make project scope write the user config.
+  if (project && samePath(root, homedir())) {
+    p.log.error("This project's root is your home directory, so a project setup would change your user config.");
+    return stop("Run the wizard in your app's own git repository, or set up all projects with --scope global.", 1);
+  }
   // In project scope everything happens at the repo root, wherever the wizard was started.
   const away = project && root !== process.cwd() ? root : undefined;
 
@@ -373,6 +378,14 @@ function uncommittedChanges() {
   const result = spawn.sync("git", ["status", "--porcelain"], { encoding: "utf8" });
   if (result.status !== 0) return [];
   return result.stdout.split("\n").filter(Boolean);
+}
+
+function samePath(a, b) {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
 }
 
 function list(agents, type = "conjunction") {

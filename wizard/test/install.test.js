@@ -705,9 +705,27 @@ test("addMcpServer reports the paths it wrote before a failure", () => {
 });
 
 test("shellQuote keeps paths literal in printed commands", () => {
-  assert.equal(shellQuote("/work/app"), "/work/app");
-  assert.equal(shellQuote("/work/my app"), "'/work/my app'");
-  assert.equal(shellQuote("/work/$app"), "'/work/$app'");
-  assert.equal(shellQuote("it's"), "'it'\\''s'");
-  assert.equal(shellQuote("*"), "'*'");
+  assert.equal(shellQuote("/work/app", "linux"), "/work/app");
+  assert.equal(shellQuote("/work/my app", "linux"), "'/work/my app'");
+  assert.equal(shellQuote("/work/$app", "darwin"), "'/work/$app'");
+  assert.equal(shellQuote("it's", "linux"), "'it'\\''s'");
+  assert.equal(shellQuote("*", "linux"), "'*'");
+  // Windows shells don't take single quotes
+  assert.equal(shellQuote("C:\\my app", "win32"), '"C:\\my app"');
+});
+
+test("project scope refuses a project root that is the home directory", () => {
+  const home = tmp();
+  execFileSync("git", ["init", "-q"], { cwd: home });
+  mkdirSync(join(home, "app"));
+  const wizard = new URL("../bin/wizard.js", import.meta.url).pathname;
+  let result;
+  try {
+    execFileSync(process.execPath, [wizard, "--scope", "project", "--agent", "codex", "--yes", "--dry-run"],
+      { cwd: join(home, "app"), encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: home, CODEX_HOME: join(home, ".codex") } });
+  } catch (err) {
+    result = err;
+  }
+  assert.equal(result?.status, 1);
+  assert.match(result.stdout + result.stderr, /home directory/);
 });
