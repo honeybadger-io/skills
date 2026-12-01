@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
 import {
   AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, piSource, plan, repoSource, usesSharedFolder,
@@ -630,7 +631,7 @@ test("repoRoot finds the git root from a subdirectory, or keeps the directory ou
 });
 
 test("--scope rejects unknown values", () => {
-  const wizard = new URL("../bin/wizard.js", import.meta.url).pathname;
+  const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
   let result;
   try {
     execFileSync(process.execPath, [wizard, "--scope", "team"], { encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: tmp() } });
@@ -718,11 +719,11 @@ test("project scope refuses a project root that is the home directory", () => {
   const home = tmp();
   execFileSync("git", ["init", "-q"], { cwd: home });
   mkdirSync(join(home, "app"));
-  const wizard = new URL("../bin/wizard.js", import.meta.url).pathname;
+  const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
   let result;
   try {
     execFileSync(process.execPath, [wizard, "--scope", "project", "--agent", "codex", "--yes", "--dry-run"],
-      { cwd: join(home, "app"), encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: home, CODEX_HOME: join(home, ".codex") } });
+      { cwd: join(home, "app"), encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") } });
   } catch (err) {
     result = err;
   }
