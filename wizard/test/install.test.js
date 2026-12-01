@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -36,6 +36,27 @@ test("addMcpServer keeps other servers and replaces ours", () => {
     other: { url: "https://example.com/mcp" },
     honeybadger: { url: MCP_URLS.us },
   });
+});
+
+test("addMcpServer writes project files when local, and returns their paths", () => {
+  const home = tmp();
+  const dir = tmp();
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const script = `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    const options = { local: true, cwd: ${JSON.stringify(dir)} };
+    addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.eu)}, options);
+    addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.eu)}, options);
+    const paths = addMcpServer(["cursor", "codex", "pi"], "honeybadger", ${JSON.stringify(MCP_URLS.us)}, options);
+    console.log(JSON.stringify(paths));
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") },
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(out), [join(dir, ".cursor/mcp.json"), join(dir, ".codex/config.toml"), join(dir, ".pi/mcp.json")]);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, ".cursor/mcp.json"), "utf8")).mcpServers, { honeybadger: { url: MCP_URLS.us } });
+  for (const name of [".cursor", ".codex", ".pi"]) assert.ok(!existsSync(join(home, name)), name);
 });
 
 test("findBin returns the first bin on PATH", { skip: process.platform === "win32" }, () => {

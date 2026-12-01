@@ -4,29 +4,33 @@ import { delimiter, join, resolve } from "node:path";
 import { listInstalledServers, removeServer, upsertServer } from "add-mcp";
 import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 
-/** Adds the MCP server to each add-mcp agent, replacing one with the same name. */
-export function addMcpServer(agents, name, url) {
-  for (const agent of agents) {
-    const result = upsertServer(agent, name, { type: "http", url });
+/**
+ * Adds the MCP server to each add-mcp agent, replacing one with the same name.
+ * With local, writes each agent's project config under cwd. Returns the paths written.
+ */
+export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
+  return agents.map((agent) => {
+    const result = upsertServer(agent, name, { type: "http", url }, { local, cwd });
     if (!result.success) {
       throw new Error(`Couldn't update ${result.path}: ${result.error}`);
     }
-  }
+    return result.path;
+  });
 }
 
 /** Removes the MCP server from each add-mcp agent's config, if it's there. */
-export function removeMcpServer(agents, name) {
+export function removeMcpServer(agents, name, { local = false, cwd } = {}) {
   for (const agent of agents) {
-    const result = removeServer(agent, name);
+    const result = removeServer(agent, name, { local, cwd });
     if (!result.success) {
       throw new Error(`Couldn't update ${result.path}: ${result.error}`);
     }
   }
 }
 
-/** MCP server names in each add-mcp agent's global config. An agent whose config can't be read is left out. */
-export async function mcpServerNames(agents) {
-  const found = await listInstalledServers({ global: true, agents });
+/** MCP server names in each add-mcp agent's config (global, or the project's with local). An agent whose config can't be read is left out. */
+export async function mcpServerNames(agents, { local = false, cwd } = {}) {
+  const found = await listInstalledServers({ global: !local, cwd, agents });
   return Object.fromEntries(
     found.filter((entry) => !entry.error).map((entry) => [entry.agentType, entry.servers.map((s) => s.serverName)]),
   );
