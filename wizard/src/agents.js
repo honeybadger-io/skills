@@ -5,10 +5,16 @@ export const MCP_URLS = {
 
 export const REPO = "honeybadger-io/skills";
 
-// Where Claude Code's marketplace and the skills CLI get this repo. Set it to a local checkout to install
+// Where the plugin marketplaces and the skills CLI get this repo. Set it to a local checkout to install
 // unreleased changes.
 export function repoSource(env = process.env) {
   return env.HONEYBADGER_WIZARD_MARKETPLACE || REPO;
+}
+
+// pi install takes a URL or a path, not owner/repo.
+export function piSource(env = process.env) {
+  const source = repoSource(env);
+  return source === REPO ? `https://github.com/${REPO}` : source;
 }
 
 // Pinned because it runs through npx.
@@ -16,6 +22,8 @@ export const SKILLS_CLI = "skills@1.7.6";
 // The oldest Node it runs on (its engines field); on Node 20 it crashes at startup.
 export const SKILLS_CLI_NODE = "22.20.0";
 export const MARKETPLACE = "honeybadger";
+// Copilot's plugin server wins over a user server with the same name, so EU accounts get one under this name.
+export const COPILOT_EU_SERVER = "honeybadger-eu";
 export const PLUGIN = `honeybadger@${MARKETPLACE}`;
 
 // Plain English instead of a slash command, so it works the same in every agent.
@@ -32,6 +40,7 @@ export const PROMPT =
  *              the wizard can't start it
  *   hint     - shown next to the agent in the picker
  *   listName - the name used mid-sentence, if different
+ *   plugin   - true if the agent has a Honeybadger plugin the wizard can install
  *
  * Every agent but Claude Code reads skills from ~/.agents/skills.
  */
@@ -44,6 +53,7 @@ export const AGENTS = [
   },
   {
     id: "codex",
+    plugin: true,
     skills: "codex",
     name: "Codex",
     bins: ["codex"],
@@ -77,6 +87,7 @@ export const AGENTS = [
   },
   {
     id: "copilot",
+    plugin: true,
     skills: "github-copilot",
     name: "GitHub Copilot CLI",
     bins: ["copilot"],
@@ -92,6 +103,7 @@ export const AGENTS = [
   },
   {
     id: "pi",
+    plugin: true,
     skills: "pi",
     name: "Pi",
     bins: ["pi"],
@@ -116,31 +128,59 @@ export function findAgent(id) {
 }
 
 /**
+ * True if this run installs the skills into ~/.agents/skills. Codex, Copilot and
+ * Pi read that folder too, so they use it instead of their plugins when another
+ * picked agent needs it (or has no CLI to install a plugin with), or when
+ * Honeybadger skills are already there.
+ */
+export function usesSharedFolder(agents, { sharedSkills = [] } = {}) {
+  const shared = agents.filter((agent) => agent.skills);
+  if (shared.length === 0) return false;
+  return sharedSkills.length > 0 || shared.some((agent) => !(agent.plugin && agent.bin));
+}
+
+/**
  * The steps that install Honeybadger for the chosen agents. A step is one of:
- *   { title, cmd: [bin, ...args], env?, ignoreFailure? } - run a command
- *   { title, mcp: [agent ids], url }                - register the MCP server with add-mcp
- *   { title, manual: [[bin, ...args], ...] }        - commands for the user to run
- *   { title, snippet, url }                         - MCP server details for the user to add
+ *   { title, cmd: [bin, ...args], env?, ignoreFailure?, optional?, group? } - run a command
+ *   { title, mcp: [agent ids], name, url }      - add or replace an MCP server with add-mcp
+ *   { title, mcp: [agent ids], name, remove, command? } - remove an MCP server with add-mcp;
+ *                                                command does the same, for the user to run
+ *   { title, manual: [[bin, ...args], ...] }    - commands for the user to run
+ *   { title, snippet, url }                     - MCP server details for the user to add
+ *   { info }                                    - a note shown before the summary
  *
- * Claude Code gets the plugin, which bundles the MCP server. The plugin's
- * mcp_url option picks the region's server, so the wizard never writes Claude
- * Code's MCP config. The skills CLI installs the skills for the other agents
- * from GitHub; they all read its one global copy in ~/.agents/skills.
+ * If an optional step fails, the wizard warns and skips the later steps in its group.
+ *
+ * Claude Code gets its plugin, which bundles the MCP server; the plugin's
+ * mcp_url option picks the region's server. Codex, Copilot and Pi get their
+ * plugins too, unless the run uses ~/.agents/skills (see usesSharedFolder).
+ * Then the skills CLI installs the skills there for every agent, and the wizard
+ * removes those agents' Honeybadger plugins so the skills don't load twice. An
+ * agent that isn't picked but has the plugin is switched too, keeping its region.
  *
  * An agent without its CLI on PATH (agent.bin unset) still gets the skills and,
  * where add-mcp can write it, the MCP config. Claude Code and Amp need their
  * CLI, so they get the commands to run instead.
  *
- * marketplaces is the names of Claude Code's marketplaces. If one is already
- * called honeybadger, the plugin installs from it: adding ours would fail when
- * its source differs, such as a local checkout.
+ * state is what the wizard found before planning:
+ *   marketplaces   - marketplace names per CLI ({ claude, codex, copilot });
+ *                    an existing honeybadger marketplace is reused, since adding
+ *                    ours would fail (Claude Code, Copilot) or replace it (Codex)
+ *   sharedSkills   - honeybadger-* folders in ~/.agents/skills
+ *   plugins        - per plugin agent with its CLI on PATH: { installed: true,
+ *                    false, or null if unknown, sources (Pi's package sources) }
+ *   servers        - MCP server names in each add-mcp agent's config
+ *   copilotDisabled - true if Copilot has turned off servers named honeybadger,
+ *                    null if unknown
  */
-export function plan(agents, region, { marketplaces = [], env = process.env } = {}) {
+export function plan(agents, region, { state = {}, env = process.env } = {}) {
+  const { marketplaces = {}, plugins = {}, servers = {}, copilotDisabled = false } = state;
   const byId = Object.fromEntries(agents.map((agent) => [agent.id, agent]));
   const url = MCP_URLS[region];
   const server = region === "eu" ? "the EU MCP server" : "the MCP server";
   const install = ["claude", "plugin", "install", PLUGIN, "--config", `mcp_url=${url}`];
   const steps = [];
+  const shared = usesSharedFolder(agents, state);
 
   if (byId.claude && !byId.claude.bin) {
     steps.push({
@@ -151,7 +191,7 @@ export function plan(agents, region, { marketplaces = [], env = process.env } = 
       ],
     });
   } else if (byId.claude) {
-    if (!marketplaces.includes(MARKETPLACE)) {
+    if (!marketplaces.claude?.includes(MARKETPLACE)) {
       steps.push({
         title: "Adding the Honeybadger marketplace to Claude Code",
         cmd: ["claude", "plugin", "marketplace", "add", repoSource(env)],
@@ -161,33 +201,88 @@ export function plan(agents, region, { marketplaces = [], env = process.env } = 
     steps.push({ title: "Installing the Honeybadger plugin in Claude Code", cmd: install });
   }
 
-  if (byId.codex?.bin) {
-    // Codex also reads ~/.agents/skills, so the plugin would load the skills twice.
-    steps.push({
-      title: "Removing the Honeybadger plugin from Codex",
-      cmd: ["codex", "plugin", "remove", PLUGIN],
-      ignoreFailure: true,
-    });
+  // Plugin agents that aren't picked but have the plugin, so they'd load the skills twice
+  const added = shared
+    ? AGENTS.filter((agent) => agent.plugin && !byId[agent.id] && plugins[agent.id]?.installed === true)
+        .map((agent) => ({ ...agent, bin: agent.bins[0] }))
+    : [];
+  const switched = [...agents.filter((agent) => agent.plugin && agent.bin), ...added];
+
+  if (shared) {
+    const one = (agents, singular, plural) => (agents.length === 1 ? singular : plural);
+    const noCli = agents.filter((agent) => agent.plugin && !agent.bin);
+    const needs = agents.filter((agent) => agent.skills && !agent.plugin);
+    const why = [];
+    if (noCli.length > 0) {
+      why.push(`${list(noCli)} ${one(noCli, "isn't", "aren't")} on your PATH, so we can't install ` +
+        `${one(noCli, "its plugin", "their plugins")}; defaulting to ~/.agents/skills.`);
+    }
+    if (switched.length > 0) {
+      const skip = `${one(switched, "it skips the plugin", "they skip their plugins")} to avoid loading`;
+      if (noCli.length > 0) {
+        why.push(`${list(switched)} ${one(switched, "reads", "read")} that folder too, so ${skip} the skills twice.`);
+      } else if (needs.length > 0) {
+        why.push(`${list(switched)} ${one(switched, "shares", "share")} ~/.agents/skills with ${list(needs)}, so ${skip} the skills twice.`);
+      } else {
+        why.push(`${list(switched)} ${one(switched, "reads", "read")} the Honeybadger skills already in ~/.agents/skills, so ${skip} them twice.`,
+          `To use ${one(switched, "the plugin", "the plugins")}, delete the honeybadger-* folders there and run the wizard again.`);
+      }
+    }
+    if (noCli.length > 0 || switched.length > 0) steps.push({ info: why.join("\n") });
+  } else {
+    steps.push(...pluginSteps(agents, region, marketplaces, env));
   }
 
-  const shared = agents.filter((agent) => agent.skills);
-  if (shared.length > 0) {
+  const skills = [...agents, ...added].filter((agent) => agent.skills);
+  if (shared) {
     steps.push({
-      title: `Installing the Honeybadger skills for ${list(shared)}`,
+      title: `Installing the Honeybadger skills for ${list(skills)}`,
       cmd: ["npx", "-y", SKILLS_CLI, "add", repoSource(env), "--global",
-        "--agent", ...shared.map((agent) => agent.skills), "--skill", "*", "--yes"],
+        "--agent", ...skills.map((agent) => agent.skills), "--skill", "*", "--yes"],
       // Don't send the skills CLI's usage data on our users' behalf
       env: { DISABLE_TELEMETRY: "1" },
     });
   }
 
-  const mcp = agents.filter((agent) => agent.mcp);
+  // On the plugin path, Copilot's MCP server comes from its plugin.
+  const mcp = agents.filter((agent) => agent.mcp && (shared || agent.id !== "copilot" || !agent.bin));
   if (mcp.length > 0) {
-    steps.push({
-      title: `Adding ${server} to ${list(mcp)}`,
-      mcp: mcp.map((agent) => agent.mcp),
-      url,
-    });
+    steps.push({ title: `Adding ${server} to ${list(mcp)}`, mcp: mcp.map((agent) => agent.mcp), name: "honeybadger", url });
+  }
+  if (!shared && byId.copilot?.bin) {
+    // The README's Copilot setup: the plugin's server for US, honeybadger-eu in its place for EU
+    steps.push(...(region === "eu"
+      ? [
+          { title: `Adding the EU MCP server to GitHub Copilot CLI as ${COPILOT_EU_SERVER}`, mcp: ["github-copilot-cli"], name: COPILOT_EU_SERVER, url },
+          { title: "Turning off the plugin's US MCP server in GitHub Copilot CLI", cmd: ["copilot", "mcp", "disable", "honeybadger"] },
+        ]
+      : copilotUsSteps(servers, copilotDisabled, "copilot")));
+  }
+  for (const agent of added) {
+    // Keep the region the plugin setup used. Codex's plugin is US-only, but a
+    // user entry overrides it. Pi's plugin has no MCP server.
+    if (agent.id === "codex" && !servers.codex?.includes("honeybadger")) {
+      steps.push({ title: "Keeping the plugin's MCP server in Codex", mcp: ["codex"], name: "honeybadger", url: MCP_URLS.us });
+    } else if (agent.id === "copilot") {
+      const kept = servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER) ? "eu" : "us";
+      steps.push({
+        title: `Keeping ${kept === "eu" ? "the EU MCP server" : "the MCP server"} in GitHub Copilot CLI`,
+        mcp: ["github-copilot-cli"],
+        name: "honeybadger",
+        url: MCP_URLS[kept],
+      });
+    }
+  }
+
+  if (shared) {
+    // Unpicked agents the wizard couldn't check get the commands to run themselves.
+    const unchecked = AGENTS.filter((agent) => agent.plugin && !byId[agent.id] && plugins[agent.id]?.installed === null)
+      .map((agent) => ({ ...agent, unpicked: true }));
+    steps.push(...removalSteps([...switched, ...unchecked], plugins, servers, copilotDisabled));
+    if (byId.copilot && !byId.copilot.bin && copilotDisabled === true) {
+      // An earlier EU plugin setup turned off servers named honeybadger, and there's no CLI to turn ours on.
+      steps.push({ title: "Turn the honeybadger MCP server back on in GitHub Copilot CLI", manual: [["copilot", "mcp", "enable", "honeybadger"]] });
+    }
   }
 
   if (byId.other) {
@@ -197,6 +292,11 @@ export function plan(agents, region, { marketplaces = [], env = process.env } = 
       snippet: JSON.stringify({ mcpServers: { honeybadger: { type: "http", url } } }, null, 2),
       url,
     });
+  }
+
+  if (byId.pi) {
+    // As in the README's Pi setup
+    steps.push({ title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]] });
   }
 
   if (byId.amp && !byId.amp.bin) {
@@ -218,6 +318,87 @@ export function plan(agents, region, { marketplaces = [], env = process.env } = 
     );
   }
 
+  return steps;
+}
+
+/** Installs the plugins for picked plugin agents with their CLI, as the README does. */
+function pluginSteps(agents, region, marketplaces, env) {
+  const steps = [];
+  const byId = Object.fromEntries(agents.filter((agent) => agent.bin).map((agent) => [agent.id, agent]));
+  for (const id of ["codex", "copilot"]) {
+    if (!byId[id]) continue;
+    const name = byId[id].name;
+    const known = marketplaces[id] !== undefined;
+    // Codex's marketplace add silently replaces one with the same name, so it only runs when the list shows none.
+    if (known ? !marketplaces[id].includes(MARKETPLACE) : id === "copilot") {
+      steps.push({
+        title: `Adding the Honeybadger marketplace to ${name}`,
+        cmd: [id, "plugin", "marketplace", "add", repoSource(env)],
+        // Copilot's fails if the marketplace exists, which the wizard couldn't check; the install below needs it either way.
+        ignoreFailure: !known,
+      });
+    }
+    steps.push({
+      title: `Installing the Honeybadger plugin in ${name}`,
+      cmd: id === "codex" ? ["codex", "plugin", "add", PLUGIN] : ["copilot", "plugin", "install", PLUGIN],
+    });
+  }
+  if (byId.pi) {
+    steps.push({ title: "Installing the Honeybadger package in Pi", cmd: ["pi", "install", piSource(env)] });
+  }
+  return steps;
+}
+
+/**
+ * Removes the plugins of agents that now load the skills from ~/.agents/skills,
+ * last, so a failure leaves the skills loaded twice rather than not at all.
+ */
+function removalSteps(agents, plugins, servers, copilotDisabled) {
+  const steps = [];
+  for (const agent of agents) {
+    const found = plugins[agent.id];
+    const remove = {
+      codex: [["codex", "plugin", "remove", PLUGIN]],
+      copilot: [["copilot", "plugin", "uninstall", PLUGIN]],
+      pi: (found?.sources?.length ? found.sources : [piSource({})]).map((source) => ["pi", "remove", source]),
+    }[agent.id];
+    if (found?.installed === null) {
+      steps.push({
+        title: `The wizard couldn't check ${agent.name} for the Honeybadger plugin. If it has it, remove it`,
+        manual: agent.id === "codex" && agent.unpicked && !servers.codex?.includes("honeybadger")
+          // Its plugin may be its only server, which was US
+          ? [["codex", "mcp", "add", "honeybadger", "--url", MCP_URLS.us], ...remove]
+          : agent.id !== "copilot" ? remove : agent.unpicked
+          // The wizard wrote no server for it, so keep the one its plugin setup used: honeybadger-eu, or the plugin's US one.
+          ? (servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER)
+              ? remove
+              : [["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us], ...remove])
+          : [...remove, ["copilot", "mcp", "enable", "honeybadger"], ["copilot", "mcp", "remove", COPILOT_EU_SERVER]],
+      });
+    } else if (found?.installed) {
+      for (const cmd of remove) {
+        steps.push({ title: `Removing the Honeybadger plugin from ${agent.name}`, cmd, optional: true, group: agent.id });
+      }
+    }
+  }
+
+  // Copilot's EU plugin setup turned off servers named honeybadger, which now includes ours.
+  if (agents.some((agent) => agent.id === "copilot") && plugins.copilot?.installed !== null) {
+    steps.push(...copilotUsSteps(servers, copilotDisabled, "copilot"));
+  }
+  return steps;
+}
+
+/** Undoes Copilot's EU plugin setup: turns servers named honeybadger back on and removes honeybadger-eu. */
+function copilotUsSteps(servers, copilotDisabled, group) {
+  const steps = [];
+  if (copilotDisabled !== false) {
+    steps.push({ title: "Turning on the honeybadger MCP server in GitHub Copilot CLI", cmd: ["copilot", "mcp", "enable", "honeybadger"], optional: true, group });
+  }
+  if (servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER)) {
+    steps.push({ title: `Removing ${COPILOT_EU_SERVER} from GitHub Copilot CLI`, mcp: ["github-copilot-cli"], name: COPILOT_EU_SERVER, remove: true,
+      optional: true, group, command: ["copilot", "mcp", "remove", COPILOT_EU_SERVER] });
+  }
   return steps;
 }
 

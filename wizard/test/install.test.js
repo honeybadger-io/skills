@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { getAgentTypes } from "add-mcp";
-import { AGENTS, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, plan, repoSource } from "../src/agents.js";
+import {
+  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, piSource, plan, repoSource, usesSharedFolder,
+} from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
-import { commandEnv, findBin, isCI, looksLikeProject, nodeAtLeast } from "../src/install.js";
+import {
+  commandEnv, copilotDisablesHoneybadger, findBin, honeybadgerSkillsIn, isCI, looksLikeProject, nodeAtLeast,
+  parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
+} from "../src/install.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hb-wizard-"));
 
@@ -21,8 +26,8 @@ test("addMcpServer keeps other servers and replaces ours", () => {
   const install = new URL("../src/install.js", import.meta.url).href;
   const script = `
     const { addMcpServer } = await import(${JSON.stringify(install)});
-    addMcpServer(["cursor"], "https://old.example.com/mcp");
-    addMcpServer(["cursor"], ${JSON.stringify(MCP_URLS.us)});
+    addMcpServer(["cursor"], "honeybadger", "https://old.example.com/mcp");
+    addMcpServer(["cursor"], "honeybadger", ${JSON.stringify(MCP_URLS.us)});
   `;
   execFileSync(process.execPath, ["--input-type=module", "-e", script], {
     env: { ...process.env, HOME: home, USERPROFILE: home },
@@ -64,7 +69,7 @@ test("Claude Code gets the plugin and nothing else", () => {
 test("Claude Code keeps an existing honeybadger marketplace instead of adding ours", () => {
   const claude = [{ ...findAgent("claude"), bin: "claude" }];
   const adds = (marketplaces) =>
-    plan(claude, "us", { marketplaces, env: {} }).filter((s) => s.cmd?.includes("marketplace"));
+    plan(claude, "us", { state: { marketplaces: { claude: marketplaces } }, env: {} }).filter((s) => s.cmd?.includes("marketplace"));
   assert.equal(adds([]).length, 1);
   assert.equal(adds(["honeybadger"]).length, 0);
 });
@@ -125,6 +130,7 @@ test("agents picked without their CLI run nothing but the skills CLI", () => {
       ["claude", "plugin", "marketplace", "add", REPO],
       ["claude", "plugin", "install", PLUGIN, "--config", `mcp_url=${MCP_URLS.us}`],
     ],
+    [["pi", "mcp", "login", "honeybadger"]],
     [["amp", "mcp", "add", "honeybadger", MCP_URLS.us]],
   ]);
 });
@@ -188,4 +194,268 @@ test("nodeAtLeast compares major.minor.patch", () => {
   assert.equal(nodeAtLeast("22.20.0", "24.1.0"), true);
   assert.equal(nodeAtLeast("22.20.0", "22.9.0"), false);
   assert.equal(nodeAtLeast("22.20.0", "20.20.0"), false);
+});
+
+// Plugins for Codex, Copilot and Pi, unless the run uses ~/.agents/skills
+
+const on = (...ids) => ids.map((id) => ({ ...findAgent(id), bin: findAgent(id).bins[0] }));
+const cmds = (steps) => steps.filter((s) => s.cmd).map((s) => s.cmd.join(" "));
+const mcpSteps = (steps) => steps.filter((s) => s.mcp).map(({ mcp, name, url, remove }) => ({ mcp, name, url, remove }));
+
+test("Codex, Copilot and Pi alone get their plugins, as the README installs them", () => {
+  const steps = plan(on("codex", "copilot", "pi"), "us", { state: { marketplaces: { codex: [], copilot: [] } }, env: {} });
+  assert.deepEqual(cmds(steps), [
+    "codex plugin marketplace add honeybadger-io/skills",
+    `codex plugin add ${PLUGIN}`,
+    "copilot plugin marketplace add honeybadger-io/skills",
+    `copilot plugin install ${PLUGIN}`,
+    "pi install https://github.com/honeybadger-io/skills",
+  ]);
+  // Copilot's server comes from its plugin
+  assert.deepEqual(mcpSteps(steps), [{ mcp: ["codex", "pi"], name: "honeybadger", url: MCP_URLS.us, remove: undefined }]);
+  assert.ok(!steps.some((s) => s.info));
+});
+
+test("an existing honeybadger marketplace is reused", () => {
+  const state = { marketplaces: { codex: ["honeybadger"], copilot: ["awesome-copilot", "honeybadger"] } };
+  assert.deepEqual(cmds(plan(on("codex", "copilot"), "us", { state, env: {} })), [
+    `codex plugin add ${PLUGIN}`,
+    `copilot plugin install ${PLUGIN}`,
+  ]);
+  // Unknown: try to add it, and carry on if that fails because it exists
+  const add = plan(on("copilot"), "us", { env: {} }).find((s) => s.cmd.includes("marketplace"));
+  assert.equal(add.ignoreFailure, true);
+  assert.equal(plan(on("copilot"), "us", { state: { marketplaces: { copilot: [] } }, env: {} })[0].ignoreFailure, false);
+});
+
+test("Pi installs a checkout by path", () => {
+  assert.equal(piSource({ HONEYBADGER_WIZARD_MARKETPLACE: "/src/skills" }), "/src/skills");
+  assert.deepEqual(cmds(plan(on("pi"), "us", { env: { HONEYBADGER_WIZARD_MARKETPLACE: "/src/skills" } })), ["pi install /src/skills"]);
+});
+
+test("Copilot on EU adds honeybadger-eu and turns off the plugin's server", () => {
+  const steps = plan(on("copilot"), "eu", { state: { marketplaces: { copilot: ["honeybadger"] } }, env: {} });
+  assert.deepEqual(mcpSteps(steps), [{ mcp: ["github-copilot-cli"], name: COPILOT_EU_SERVER, url: MCP_URLS.eu, remove: undefined }]);
+  assert.deepEqual(cmds(steps), [`copilot plugin install ${PLUGIN}`, "copilot mcp disable honeybadger"]);
+  assert.ok(!JSON.stringify(steps).includes(MCP_URLS.us));
+});
+
+test("Copilot back on US undoes the EU setup, only when it's there", () => {
+  const state = { marketplaces: { copilot: ["honeybadger"] }, servers: { "github-copilot-cli": [COPILOT_EU_SERVER] }, copilotDisabled: true };
+  const steps = plan(on("copilot"), "us", { state, env: {} });
+  assert.deepEqual(cmds(steps), [`copilot plugin install ${PLUGIN}`, "copilot mcp enable honeybadger"]);
+  assert.deepEqual(mcpSteps(steps), [{ mcp: ["github-copilot-cli"], name: COPILOT_EU_SERVER, url: undefined, remove: true }]);
+  const clean = plan(on("copilot"), "us", { state: { marketplaces: { copilot: ["honeybadger"] } }, env: {} });
+  assert.deepEqual(clean.map((s) => s.cmd?.join(" ") ?? s.mcp), [`copilot plugin install ${PLUGIN}`]);
+  // Unknown: turning it on is safe to repeat
+  assert.ok(cmds(plan(on("copilot"), "us", { state: { copilotDisabled: null }, env: {} })).includes("copilot mcp enable honeybadger"));
+});
+
+test("the shared folder is used when another agent needs it or the skills are already there", () => {
+  assert.equal(usesSharedFolder(on("codex", "pi")), false);
+  assert.equal(usesSharedFolder(on("codex", "cursor")), true);
+  assert.equal(usesSharedFolder([{ ...findAgent("codex"), bin: undefined }]), true);
+  assert.equal(usesSharedFolder(on("codex"), { sharedSkills: ["honeybadger-debug-errors"] }), true);
+  // Claude Code doesn't read ~/.agents/skills
+  assert.equal(usesSharedFolder(on("claude"), { sharedSkills: ["honeybadger-debug-errors"] }), false);
+});
+
+test("with the shared folder, installed plugins are removed after the skills and MCP server", () => {
+  const state = { plugins: { codex: { installed: true }, pi: { installed: false, sources: [] } } };
+  const steps = plan(on("codex", "cursor", "pi"), "us", { state, env: {} });
+  const kinds = steps.filter((s) => s.cmd || s.mcp).map((s) => s.cmd?.[0] === "npx" ? "skills" : s.mcp ? "mcp" : s.cmd.join(" "));
+  assert.deepEqual(kinds, ["skills", "mcp", `codex plugin remove ${PLUGIN}`]);
+  const removal = steps.find((s) => s.cmd?.includes("remove"));
+  assert.equal(removal.optional, true);
+  assert.equal(steps.find((s) => s.info).info,
+    "Codex and Pi share ~/.agents/skills with Cursor, so they skip their plugins to avoid loading the skills twice.");
+});
+
+test("found skills keep a plugin agent on the shared folder, and say how to switch", () => {
+  const steps = plan(on("codex"), "us", { state: { sharedSkills: ["honeybadger-alarms"], plugins: { codex: { installed: false } } }, env: {} });
+  assert.deepEqual(cmds(steps).map((c) => c.split(" ")[0]), ["npx"]);
+  assert.match(steps.find((s) => s.info).info, /^Codex reads the Honeybadger skills already in ~\/\.agents\/skills, so it skips the plugin to avoid loading them twice\.\nTo use the plugin, delete the honeybadger-\* folders there/);
+});
+
+test("an agent that isn't picked but has the plugin is switched too, keeping its region", () => {
+  const state = {
+    plugins: { codex: { installed: true }, copilot: { installed: true }, pi: { installed: true, sources: ["https://github.com/honeybadger-io/skills"] } },
+    servers: { "github-copilot-cli": [COPILOT_EU_SERVER] },
+    copilotDisabled: true,
+  };
+  const steps = plan(on("cursor"), "us", { state, env: {} });
+  assert.deepEqual(steps.find((s) => s.cmd?.[0] === "npx").cmd.slice(7, 11), ["cursor", "codex", "github-copilot", "pi"]);
+  assert.deepEqual(mcpSteps(steps), [
+    { mcp: ["cursor"], name: "honeybadger", url: MCP_URLS.us, remove: undefined },
+    // Codex's plugin server was US; Copilot's EU setup moves to the plain name
+    { mcp: ["codex"], name: "honeybadger", url: MCP_URLS.us, remove: undefined },
+    { mcp: ["github-copilot-cli"], name: "honeybadger", url: MCP_URLS.eu, remove: undefined },
+    { mcp: ["github-copilot-cli"], name: COPILOT_EU_SERVER, url: undefined, remove: true },
+  ]);
+  assert.deepEqual(cmds(steps).slice(1), [
+    `codex plugin remove ${PLUGIN}`,
+    `copilot plugin uninstall ${PLUGIN}`,
+    "pi remove https://github.com/honeybadger-io/skills",
+    "copilot mcp enable honeybadger",
+  ]);
+  // If the Copilot plugin can't be removed, its server stays off and honeybadger-eu stays
+  const copilot = steps.filter((s) => s.group === "copilot");
+  assert.equal(copilot.length, 3);
+  assert.ok(copilot.every((s) => s.optional));
+  // A Codex user entry already sets its region
+  const kept = plan(on("cursor"), "eu", { state: { plugins: { codex: { installed: true } }, servers: { codex: ["honeybadger"] } }, env: {} });
+  assert.deepEqual(mcpSteps(kept).map((s) => s.mcp), [["cursor"]]);
+});
+
+test("a plugin the wizard couldn't check isn't removed; the user gets the commands", () => {
+  const state = { plugins: { codex: { installed: null }, copilot: { installed: null } }, copilotDisabled: true };
+  const steps = plan(on("codex", "copilot", "cursor"), "us", { state, env: {} });
+  assert.ok(!cmds(steps).some((c) => c.includes("remove") || c.includes("uninstall") || c.includes("enable")));
+  assert.deepEqual(steps.filter((s) => s.manual).map((s) => s.manual.map((c) => c.join(" "))), [
+    [`codex plugin remove ${PLUGIN}`],
+    [`copilot plugin uninstall ${PLUGIN}`, "copilot mcp enable honeybadger", `copilot mcp remove ${COPILOT_EU_SERVER}`],
+  ]);
+});
+
+test("Claude Code alone ignores the shared folder and other agents' plugins", () => {
+  const state = { sharedSkills: ["honeybadger-alarms"], plugins: { codex: { installed: true } } };
+  assert.deepEqual(cmds(plan(on("claude"), "us", { state, env: {} })), [
+    "claude plugin marketplace add honeybadger-io/skills",
+    `claude plugin install ${PLUGIN} --config mcp_url=${MCP_URLS.us}`,
+  ]);
+});
+
+test("honeybadgerSkillsIn finds folders and symlinks, even broken ones", { skip: process.platform === "win32" }, () => {
+  const dir = tmp();
+  mkdirSync(join(dir, "honeybadger-alarms"));
+  mkdirSync(join(dir, "other-skill"));
+  symlinkSync(join(dir, "missing"), join(dir, "honeybadger-debug-errors"));
+  assert.deepEqual(honeybadgerSkillsIn([dir, join(dir, "nope")]).sort(), ["honeybadger-alarms", "honeybadger-debug-errors"]);
+});
+
+test("copilotDisablesHoneybadger reads Copilot's settings", () => {
+  const dir = tmp();
+  assert.equal(copilotDisablesHoneybadger({ COPILOT_HOME: dir }), false);
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ disabledMcpServers: ["honeybadger"] }));
+  assert.equal(copilotDisablesHoneybadger({ COPILOT_HOME: dir }), true);
+  writeFileSync(join(dir, "settings.json"), "{ not json");
+  assert.equal(copilotDisablesHoneybadger({ COPILOT_HOME: dir }), null);
+});
+
+// Output recorded from codex-cli 0.172, @github/copilot 1.0.118 and @earendil-works/pi-coding-agent 1.7.0
+test("parsers read each CLI's list output, and return null for anything else", () => {
+  assert.deepEqual(parseMarketplaces('{"marketplaces":[{"name":"honeybadger","root":"/x"}]}'), ["honeybadger"]);
+  assert.deepEqual(parseMarketplaces('[{"name":"awesome-copilot","source":"GitHub: github/awesome-copilot","isDefault":true}]'), ["awesome-copilot"]);
+  assert.equal(parseMarketplaces("Error"), null);
+
+  const codex = (installed) => JSON.stringify({ installed: [{ pluginId: PLUGIN, installed, enabled: true }], available: [] });
+  assert.deepEqual(parseCodexPlugins(codex(true)), { installed: true });
+  assert.deepEqual(parseCodexPlugins(codex(false)), { installed: false });
+  assert.equal(parseCodexPlugins("{}"), null);
+
+  const copilot = (enabled) => JSON.stringify([
+    { name: "computer-use", enabled: false, source: "builtin", marketplace: "", version: "0.1.97" },
+    { name: "honeybadger", enabled, source: "marketplace", marketplace: "honeybadger", version: "0.4.0" },
+  ]);
+  assert.deepEqual(parseCopilotPlugins(copilot(true)), { installed: true });
+  // An uninstalled local plugin stays listed, turned off
+  assert.deepEqual(parseCopilotPlugins(copilot(false)), { installed: false });
+  assert.equal(parseCopilotPlugins('{"plugins":[]}'), null);
+
+  const github = "https://github.com/honeybadger-io/skills";
+  assert.deepEqual(parsePiPackages("No packages installed.\n", github), { installed: false, sources: [] });
+  assert.deepEqual(parsePiPackages(`User packages:\n  npm:other\n  ${github}\n`, github), { installed: true, sources: [github] });
+  // A checkout is listed by a path relative to Pi's settings, then the resolved path
+  assert.deepEqual(
+    parsePiPackages("User packages:\n  ../../src/skills\n    /src/skills\n", "/src/skills"),
+    { installed: true, sources: ["/src/skills"] },
+  );
+  // A Git package is listed with Pi's clone below it; pi remove needs the Git source
+  assert.deepEqual(
+    parsePiPackages(`User packages:\n  ${github}\n    /home/me/.pi/agent/git/github.com/honeybadger-io/skills\n`, "/src/skills"),
+    { installed: true, sources: [github] },
+  );
+  // Only global packages count
+  assert.deepEqual(parsePiPackages(`Project packages:\n  ${github}\n`, github), { installed: false, sources: [] });
+  assert.equal(parsePiPackages("something new\n", github), null);
+});
+
+test("MCP servers can be added under any name, listed and removed", () => {
+  const home = tmp();
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const script = `
+    const { addMcpServer, mcpServerNames, removeMcpServer } = await import(${JSON.stringify(install)});
+    addMcpServer(["github-copilot-cli"], "honeybadger-eu", ${JSON.stringify(MCP_URLS.eu)});
+    addMcpServer(["github-copilot-cli"], "honeybadger", ${JSON.stringify(MCP_URLS.us)});
+    const before = await mcpServerNames(["github-copilot-cli", "codex"]);
+    removeMcpServer(["github-copilot-cli"], "honeybadger-eu");
+    removeMcpServer(["github-copilot-cli"], "honeybadger-eu");
+    console.log(JSON.stringify({ before, after: await mcpServerNames(["github-copilot-cli"]) }));
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, COPILOT_HOME: join(home, ".copilot"), CODEX_HOME: join(home, ".codex") },
+    encoding: "utf8",
+  });
+  const { before, after } = JSON.parse(out);
+  assert.deepEqual(before["github-copilot-cli"].sort(), ["honeybadger", "honeybadger-eu"]);
+  assert.deepEqual(before.codex, []);
+  assert.deepEqual(after["github-copilot-cli"], ["honeybadger"]);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(home, ".copilot", "mcp-config.json"), "utf8")).mcpServers), ["honeybadger"]);
+});
+
+test("a plugin agent without its CLI says why it uses ~/.agents/skills, and what it moves", () => {
+  const info = (agents) => plan(agents, "us", { env: {} }).find((s) => s.info)?.info;
+  const pi = { ...findAgent("pi"), bin: undefined };
+  assert.equal(info([...on("claude", "codex"), pi]),
+    "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.\n" +
+    "Codex reads that folder too, so it skips the plugin to avoid loading the skills twice.");
+  assert.equal(info([pi]),
+    "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.");
+  assert.equal(info(on("cursor")), undefined);
+});
+
+test("Codex's marketplace is added only when the list shows it's missing, since adding replaces one", () => {
+  assert.deepEqual(cmds(plan(on("codex"), "us", { env: {} })), [`codex plugin add ${PLUGIN}`]);
+  assert.equal(cmds(plan(on("codex"), "us", { state: { marketplaces: { codex: [] } }, env: {} }))[0],
+    "codex plugin marketplace add honeybadger-io/skills");
+});
+
+test("Copilot back on US keeps honeybadger-eu if turning honeybadger on fails", () => {
+  const state = { marketplaces: { copilot: ["honeybadger"] }, servers: { "github-copilot-cli": [COPILOT_EU_SERVER] }, copilotDisabled: true };
+  const cleanup = plan(on("copilot"), "us", { state, env: {} }).slice(1);
+  assert.deepEqual(cleanup.map((s) => [s.group, s.optional]), [["copilot", true], ["copilot", true]]);
+});
+
+test("Pi matches only this repo's package", () => {
+  for (const source of ["git:github.com/honeybadger-io/skills", "https://github.com/honeybadger-io/skills.git", "git:github.com/honeybadger-io/skills@v1", "https://github.com/honeybadger-io/skills@joshuap/wizard-plugins"]) {
+    assert.equal(parsePiPackages(`User packages:\n  ${source}\n`, "/src/skills").installed, true, source);
+  }
+  for (const source of ["../../honeybadger-io/skills-tools", "https://github.com/honeybadger-io/skills-tools", "npm:honeybadger-io/skills"]) {
+    assert.equal(parsePiPackages(`User packages:\n  ${source}\n`, "/src/skills").installed, false, source);
+  }
+});
+
+test("agents the wizard can't fix itself get the commands to run", () => {
+  // Not picked, and its plugin couldn't be checked
+  const unchecked = plan(on("cursor"), "us", { state: { plugins: { codex: { installed: null } } }, env: {} });
+  assert.deepEqual(unchecked.filter((s) => s.manual).map((s) => s.manual), [[
+    ["codex", "mcp", "add", "honeybadger", "--url", MCP_URLS.us],
+    ["codex", "plugin", "remove", PLUGIN],
+  ]]);
+  // An existing Codex entry already sets its server
+  const withEntry = plan(on("cursor"), "us", { state: { plugins: { codex: { installed: null } }, servers: { codex: ["honeybadger"] } }, env: {} });
+  assert.deepEqual(withEntry.find((s) => s.manual).manual, [["codex", "plugin", "remove", PLUGIN]]);
+  // An unpicked Copilot keeps the server its plugin setup used
+  const copilotManual = (servers) =>
+    plan(on("cursor"), "us", { state: { plugins: { copilot: { installed: null } }, servers }, env: {} }).find((s) => s.manual).manual;
+  assert.deepEqual(copilotManual({ "github-copilot-cli": [COPILOT_EU_SERVER] }), [["copilot", "plugin", "uninstall", PLUGIN]]);
+  assert.deepEqual(copilotManual({}), [
+    ["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us],
+    ["copilot", "plugin", "uninstall", PLUGIN],
+  ]);
+  // Copilot without its CLI, after an EU plugin setup turned honeybadger off
+  const copilot = [{ ...findAgent("copilot"), bin: undefined }];
+  assert.deepEqual(plan(copilot, "us", { state: { copilotDisabled: true }, env: {} }).filter((s) => s.manual).map((s) => s.manual),
+    [[["copilot", "mcp", "enable", "honeybadger"]]]);
+  assert.ok(!plan(copilot, "us", { state: { copilotDisabled: false }, env: {} }).some((s) => s.manual));
 });
