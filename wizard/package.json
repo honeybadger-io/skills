@@ -21,7 +21,7 @@
   "author": "Honeybadger Industries LLC <support@honeybadger.io>",
   "type": "module",
   "bin": {
-    "wizard": "bin/wizard.js"
+    "honeybadger-wizard": "bin/wizard.js"
   },
   "files": [
     "bin",
@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",
-    "add-mcp": "^2.6.1",
+    "add-mcp": "2.6.1",
     "cross-spawn": "^7.1.0"
   }
 }

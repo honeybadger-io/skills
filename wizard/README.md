@@ -42,7 +42,7 @@ This section is the global setup, for all your projects. For one project, see [P
 | Agent | Skills | MCP server |
 |-------|--------|------------|
 | Claude Code | The `honeybadger` plugin, via `claude plugin install` | Bundled with the plugin; the wizard sets its `mcp_url` option to the region's server |
-| Codex | The `honeybadger` plugin, via `codex plugin add` | [add-mcp](https://github.com/neondatabase/add-mcp) writes Codex's config, which overrides the plugin's server |
+| Codex | The `honeybadger` plugin, via `codex plugin add` | Bundled with the plugin, which is US. For EU, or to replace a `honeybadger` server you already have, [add-mcp](https://github.com/neondatabase/add-mcp) writes Codex's config, which overrides the plugin's server |
 | GitHub Copilot CLI | The `honeybadger` plugin, via `copilot plugin install` | Bundled with the plugin. For EU, add-mcp adds `honeybadger-eu` and the wizard turns off the plugin's server |
 | Pi | The Honeybadger package, via `pi install` | add-mcp writes Pi's config |
 | Everything else | Installed from GitHub by the [skills CLI](https://github.com/vercel-labs/skills) into `~/.agents/skills`, which they all read | add-mcp writes each agent's config; Amp uses `amp mcp add` |
@@ -63,6 +63,8 @@ The wizard doesn't update plugins that are already installed. To update:
 - **Skills in `~/.agents/skills`:** run the wizard again. It replaces the Honeybadger skills there, including any local edits to them. `npx skills update --global` also works, but it updates every skill you've installed globally with the skills CLI, not just Honeybadger's.
 
 The wizard runs the skills CLI with its telemetry turned off (`DISABLE_TELEMETRY=1`).
+
+When add-mcp adds the server to Codex, it rewrites `~/.codex/config.toml` without its comments. If the file has any, the wizard says so before you confirm.
 
 To switch regions, run the wizard again and pick the other one. If Claude Code is open, restart it afterward.
 

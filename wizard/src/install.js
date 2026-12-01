@@ -71,6 +71,15 @@ export function copilotDisablesHoneybadger(env = process.env) {
   }
 }
 
+/** Whether Codex's global config.toml has comments. A # inside a string counts too: the wizard only warns. */
+export function codexConfigHasComments(env = process.env) {
+  try {
+    return readFileSync(join(env.CODEX_HOME || join(homedir(), ".codex"), "config.toml"), "utf8").includes("#");
+  } catch {
+    return false;
+  }
+}
+
 // Parsers for each CLI's list output. Each returns null when the output isn't what's expected.
 
 /** Marketplace names from `claude|codex|copilot plugin marketplace list --json`. */
@@ -160,16 +169,6 @@ export function commandEnv(bin, extra = {}, base = process.env) {
     }
   }
   return env;
-}
-
-/** True if version (like process.versions.node) is at least min, comparing major.minor.patch. */
-export function nodeAtLeast(min, version = process.versions.node) {
-  const parse = (v) => v.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const [a, b] = [parse(version), parse(min)];
-  for (let i = 0; i < 3; i++) {
-    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
-  }
-  return true;
 }
 
 /** Returns the first of bins found on PATH, or undefined. */

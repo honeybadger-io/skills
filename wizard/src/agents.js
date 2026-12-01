@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+
 export const MCP_URLS = {
   us: "https://mcp.honeybadger.io/mcp",
   eu: "https://eu-mcp.honeybadger.io/mcp",
@@ -21,6 +23,16 @@ export function piSource(env = process.env) {
 export const SKILLS_CLI = "skills@1.7.6";
 // The oldest Node it runs on (its engines field); on Node 20 it crashes at startup.
 export const SKILLS_CLI_NODE = "22.20.0";
+
+/** True if version (like process.versions.node) is at least min, comparing major.minor.patch. */
+export function nodeAtLeast(min, version = process.versions.node) {
+  const parse = (v) => v.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const [a, b] = [parse(version), parse(min)];
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return true;
+}
 export const MARKETPLACE = "honeybadger";
 // Copilot's plugin server wins over a user server with the same name, so EU accounts get one under this name.
 export const COPILOT_EU_SERVER = "honeybadger-eu";
@@ -176,12 +188,14 @@ export function usesSharedFolder(agents, { sharedSkills = [] } = {}) {
  *   servers        - MCP server names in each add-mcp agent's config
  *   copilotDisabled - true if Copilot has turned off servers named honeybadger,
  *                    null if unknown
+ *   codexComments  - true if Codex's config.toml has comments, which add-mcp
+ *                    would drop
  *
  * With scope "project", see projectSteps.
  */
 export function plan(agents, region, { scope = "global", root, cwd = root, state = {}, env = process.env } = {}) {
   if (scope === "project") return projectSteps(agents, region, { root, cwd, state, env });
-  const { marketplaces = {}, plugins = {}, servers = {}, copilotDisabled = false } = state;
+  const { marketplaces = {}, plugins = {}, servers = {}, copilotDisabled = false, codexComments = false } = state;
   const byId = Object.fromEntries(agents.map((agent) => [agent.id, agent]));
   const url = MCP_URLS[region];
   const server = region === "eu" ? "the EU MCP server" : "the MCP server";
@@ -251,8 +265,17 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
     });
   }
 
-  // On the plugin path, Copilot's MCP server comes from its plugin.
-  const mcp = agents.filter((agent) => agent.mcp && (shared || agent.id !== "copilot" || !agent.bin));
+  // On the plugin path, Copilot's MCP server comes from its plugin, and so does Codex's for US. A Codex user
+  // entry overrides its plugin's server, so one that's there is still replaced: it may be an earlier EU setup.
+  const bundled = (agent) => !shared && agent.bin &&
+    (agent.id === "copilot" || (agent.id === "codex" && region === "us" && !servers.codex?.includes("honeybadger")));
+  const mcp = agents.filter((agent) => agent.mcp && !bundled(agent));
+  const keeps = added.some((agent) => agent.id === "codex") && !servers.codex?.includes("honeybadger");
+  if (codexComments && (keeps || mcp.some((agent) => agent.id === "codex"))) {
+    // add-mcp parses config.toml and writes it back. `codex mcp add` would keep most comments, but it also
+    // starts a browser login and waits for it, which the wizard can't show.
+    steps.push({ info: "Codex's config.toml has comments. Adding the MCP server rewrites the file without them, so copy any you want to keep first." });
+  }
   if (mcp.length > 0) {
     steps.push({ title: `Adding ${server} to ${list(mcp)}`, mcp: mcp.map((agent) => agent.mcp), name: "honeybadger", url });
   }
@@ -268,7 +291,7 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
   for (const agent of added) {
     // Keep the region the plugin setup used. Codex's plugin is US-only, but a
     // user entry overrides it. Pi's plugin has no MCP server.
-    if (agent.id === "codex" && !servers.codex?.includes("honeybadger")) {
+    if (agent.id === "codex" && keeps) {
       steps.push({ title: "Keeping the plugin's MCP server in Codex", mcp: ["codex"], name: "honeybadger", url: MCP_URLS.us });
     } else if (agent.id === "copilot") {
       const kept = servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER) ? "eu" : "us";
@@ -317,6 +340,8 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
         title: "Removing an existing honeybadger MCP server from Amp",
         cmd: ["amp", "mcp", "remove", "honeybadger"],
         ignoreFailure: true,
+        // amp mcp remove takes the project's server before the global one, so it runs away from any project.
+        cwd: tmpdir(),
       },
       {
         title: `Adding ${server} to Amp`,
