@@ -1,6 +1,7 @@
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import spawn from "cross-spawn";
 import { listInstalledServers, removeServer, upsertServer } from "add-mcp";
 import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 
@@ -75,6 +76,17 @@ export function parseMarketplaces(stdout) {
     const json = JSON.parse(stdout);
     const list = Array.isArray(json) ? json : json.marketplaces;
     return Array.isArray(list) ? list.map((marketplace) => marketplace.name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `claude plugin list --json` shows the Honeybadger plugin installed for the user and turned on. */
+export function parseClaudePlugins(stdout) {
+  try {
+    const plugins = JSON.parse(stdout);
+    if (!Array.isArray(plugins)) return null;
+    return { installed: plugins.some((plugin) => plugin.id === PLUGIN && plugin.scope === "user" && plugin.enabled) };
   } catch {
     return null;
   }
@@ -181,6 +193,36 @@ export function findBin(bins, path = process.env.PATH ?? "") {
 /** True when running in CI. Some CI systems give jobs a terminal, so a TTY check alone isn't enough. */
 export function isCI(env = process.env) {
   return Boolean(env.CI) && env.CI !== "false" && env.CI !== "0";
+}
+
+/** Whether the project's Amp settings have a honeybadger MCP server. False if they can't be read. */
+export function ampHasServer(root) {
+  try {
+    const servers = JSON.parse(readFileSync(join(root, ".amp", "settings.json"), "utf8"))["amp.mcpServers"];
+    return Boolean(servers && Object.hasOwn(servers, "honeybadger"));
+  } catch {
+    return false;
+  }
+}
+
+/** The root of the git repo containing cwd, or cwd outside one. */
+export function repoRoot(cwd) {
+  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  const root = result.status === 0 ? result.stdout.trim() : "";
+  // resolve() turns git's C:/ paths into the platform's own form
+  return root ? resolve(root) : cwd;
+}
+
+/** path with the home directory shown as ~. */
+export function homePath(path, home = homedir()) {
+  const rel = relative(home, path);
+  if (rel === "") return "~";
+  return rel.startsWith("..") || isAbsolute(rel) ? path : join("~", rel);
+}
+
+/** paths (relative to root, or absolute) relative to root, without duplicates, in order. */
+export function projectPaths(root, paths) {
+  return [...new Set(paths.map((path) => relative(root, resolve(root, path))))];
 }
 
 /** True if dir looks like an app: a git repo or a common dependency manifest. */
