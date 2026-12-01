@@ -1,15 +1,125 @@
-import { accessSync, constants, existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
-import { upsertServer } from "add-mcp";
+import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { listInstalledServers, removeServer, upsertServer } from "add-mcp";
+import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 
-/** Registers the honeybadger MCP server with each add-mcp agent, replacing an existing one. */
-export function addMcpServer(agents, url) {
+/** Adds the MCP server to each add-mcp agent, replacing one with the same name. */
+export function addMcpServer(agents, name, url) {
   for (const agent of agents) {
-    const result = upsertServer(agent, "honeybadger", { type: "http", url });
+    const result = upsertServer(agent, name, { type: "http", url });
     if (!result.success) {
       throw new Error(`Couldn't update ${result.path}: ${result.error}`);
     }
   }
+}
+
+/** Removes the MCP server from each add-mcp agent's config, if it's there. */
+export function removeMcpServer(agents, name) {
+  for (const agent of agents) {
+    const result = removeServer(agent, name);
+    if (!result.success) {
+      throw new Error(`Couldn't update ${result.path}: ${result.error}`);
+    }
+  }
+}
+
+/** MCP server names in each add-mcp agent's global config. An agent whose config can't be read is left out. */
+export async function mcpServerNames(agents) {
+  const found = await listInstalledServers({ global: true, agents });
+  return Object.fromEntries(
+    found.filter((entry) => !entry.error).map((entry) => [entry.agentType, entry.servers.map((s) => s.serverName)]),
+  );
+}
+
+/**
+ * Names of the honeybadger-* skills in dirs. Uses the folder names, so it finds
+ * skills from the skills CLI, a manual copy and symlinks, even broken ones.
+ */
+export function honeybadgerSkillsIn(dirs) {
+  return dirs.flatMap((dir) => {
+    try {
+      return readdirSync(dir).filter((name) => name.startsWith("honeybadger-"));
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Whether Copilot turns off MCP servers named honeybadger: true, false, or null if unknown. */
+export function copilotDisablesHoneybadger(env = process.env) {
+  const file = join(env.COPILOT_HOME || join(homedir(), ".copilot"), "settings.json");
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    return err.code === "ENOENT" ? false : null;
+  }
+  try {
+    const disabled = JSON.parse(text).disabledMcpServers ?? [];
+    return Array.isArray(disabled) ? disabled.includes("honeybadger") : null;
+  } catch {
+    return null;
+  }
+}
+
+// Parsers for each CLI's list output. Each returns null when the output isn't what's expected.
+
+/** Marketplace names from `claude|codex|copilot plugin marketplace list --json`. */
+export function parseMarketplaces(stdout) {
+  try {
+    const json = JSON.parse(stdout);
+    const list = Array.isArray(json) ? json : json.marketplaces;
+    return Array.isArray(list) ? list.map((marketplace) => marketplace.name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `codex plugin list --json` shows the Honeybadger plugin installed. */
+export function parseCodexPlugins(stdout) {
+  try {
+    const { installed } = JSON.parse(stdout);
+    if (!Array.isArray(installed)) return null;
+    return { installed: installed.some((plugin) => plugin.pluginId === PLUGIN && plugin.installed) };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `copilot plugin list --json` shows the Honeybadger plugin. An uninstalled local plugin stays listed, turned off. */
+export function parseCopilotPlugins(stdout) {
+  try {
+    const plugins = JSON.parse(stdout);
+    if (!Array.isArray(plugins)) return null;
+    return {
+      installed: plugins.some((plugin) => plugin.name === "honeybadger" && plugin.marketplace === MARKETPLACE && plugin.enabled),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Honeybadger package sources in `pi list`, which has no JSON output. Only
+ * the "User packages" section counts: the wizard installs globally. A local
+ * package is listed by its source, then on the next line its resolved path.
+ */
+export function parsePiPackages(stdout, source) {
+  const lines = stdout.split("\n");
+  if (lines.some((line) => line.startsWith("No packages installed"))) return { installed: false, sources: [] };
+  const start = lines.findIndex((line) => line.trim() === "User packages:");
+  if (start === -1) return lines.some((line) => /^\S.*packages:$/.test(line.trim())) ? { installed: false, sources: [] } : null;
+  const sources = [];
+  for (let i = start + 1; i < lines.length && /^\s/.test(lines[i]); i++) {
+    const match = lines[i].match(/^ {2}(\S.*)$/);
+    if (!match) continue;
+    const listed = match[1].trim();
+    const path = lines[i + 1]?.match(/^ {4}(\S.*)$/)?.[1].trim();
+    const ours = listed.includes(REPO) || (path && resolve(path) === resolve(source)) || listed === source;
+    if (ours) sources.push(listed);
+  }
+  return { installed: sources.length > 0, sources };
 }
 
 /**
