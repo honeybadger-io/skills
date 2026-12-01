@@ -16,7 +16,7 @@ npx @honeybadger-io/wizard
 
 It installs the skills and MCP server for the coding agents it finds (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, GitHub Copilot CLI, Amp, and Pi), then offers to start one to add Honeybadger to the app. See [wizard/](wizard/) for what it changes. It asks for your Honeybadger region, US or EU.
 
-If you used the wizard, don't also install the Codex, Copilot, or Pi packages below: those agents already load the skills from `~/.agents/skills`, and the packages would load them twice. If you already installed the Copilot plugin, uninstall it before running the wizard (`copilot plugin uninstall honeybadger@honeybadger`): Copilot uses the plugin's MCP server over the one the wizard adds, so an EU account would still get the US server.
+Codex, Copilot and Pi get the plugins below. If you also set up an agent that needs `~/.agents/skills`, such as Cursor, the wizard puts all of them on that folder and removes their plugins, which would load the skills twice.
 
 ### Claude Code
 
