@@ -276,7 +276,8 @@ export function plan(agents, region, { state = {}, env = process.env } = {}) {
 
   if (shared) {
     // Unpicked agents the wizard couldn't check get the commands to run themselves.
-    const unchecked = AGENTS.filter((agent) => agent.plugin && !byId[agent.id] && plugins[agent.id]?.installed === null);
+    const unchecked = AGENTS.filter((agent) => agent.plugin && !byId[agent.id] && plugins[agent.id]?.installed === null)
+      .map((agent) => ({ ...agent, unpicked: true }));
     steps.push(...removalSteps([...switched, ...unchecked], plugins, servers, copilotDisabled));
     if (byId.copilot && !byId.copilot.bin && copilotDisabled === true) {
       // An earlier EU plugin setup turned off servers named honeybadger, and there's no CLI to turn ours on.
@@ -364,9 +365,12 @@ function removalSteps(agents, plugins, servers, copilotDisabled) {
     if (found?.installed === null) {
       steps.push({
         title: `The wizard couldn't check ${agent.name} for the Honeybadger plugin. If it has it, remove it`,
-        manual: agent.id === "copilot"
-          ? [...remove, ["copilot", "mcp", "enable", "honeybadger"], ["copilot", "mcp", "remove", COPILOT_EU_SERVER]]
-          : remove,
+        manual: agent.id !== "copilot" ? remove : agent.unpicked
+          // The wizard wrote no server for it, so keep the one its plugin setup used: honeybadger-eu, or the plugin's US one.
+          ? (servers["github-copilot-cli"]?.includes(COPILOT_EU_SERVER)
+              ? remove
+              : [...remove, ["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us]])
+          : [...remove, ["copilot", "mcp", "enable", "honeybadger"], ["copilot", "mcp", "remove", COPILOT_EU_SERVER]],
       });
     } else if (found?.installed) {
       for (const cmd of remove) {

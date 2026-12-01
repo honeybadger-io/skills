@@ -434,6 +434,14 @@ test("agents the wizard can't fix itself get the commands to run", () => {
   // Not picked, and its plugin couldn't be checked
   const unchecked = plan(on("cursor"), "us", { state: { plugins: { codex: { installed: null } } }, env: {} });
   assert.deepEqual(unchecked.filter((s) => s.manual).map((s) => s.manual), [[["codex", "plugin", "remove", PLUGIN]]]);
+  // An unpicked Copilot keeps the server its plugin setup used
+  const copilotManual = (servers) =>
+    plan(on("cursor"), "us", { state: { plugins: { copilot: { installed: null } }, servers }, env: {} }).find((s) => s.manual).manual;
+  assert.deepEqual(copilotManual({ "github-copilot-cli": [COPILOT_EU_SERVER] }), [["copilot", "plugin", "uninstall", PLUGIN]]);
+  assert.deepEqual(copilotManual({}), [
+    ["copilot", "plugin", "uninstall", PLUGIN],
+    ["copilot", "mcp", "add", "--transport", "http", "honeybadger", MCP_URLS.us],
+  ]);
   // Copilot without its CLI, after an EU plugin setup turned honeybadger off
   const copilot = [{ ...findAgent("copilot"), bin: undefined }];
   assert.deepEqual(plan(copilot, "us", { state: { copilotDisabled: true }, env: {} }).filter((s) => s.manual).map((s) => s.manual),
