@@ -28,6 +28,7 @@ The system counts the rows the query returns in each window and compares that co
 Then:
 
 - Alarm queries have no `ts`. The window is the `evaluation_period`. Never put a time filter in the query body.
+- If no event records what the alarm should watch, say what to instrument first (the `honeybadger-instrumentation` skill covers what to send) instead of creating an alarm on a query that can never match.
 - Honeybadger's own events (`notice`, `deploy`, `uptime_check`) live on the internal stream. Leave `stream_ids` unset or pass ids from `list_streams`, never slugs.
 - Set `lookback_lag` to at least `1m` so late events land in their window. This matters most for `eq 0`: a late event makes the window look empty and fires a false alarm. Use a longer lag if the job's events can arrive later than that.
 

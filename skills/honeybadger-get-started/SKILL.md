@@ -76,7 +76,7 @@ that route; otherwise ask what they want to do:
 | --- | --- |
 | Check that errors reach Honeybadger, or finish a partial setup (e.g. no API key configured) | [`references/first-error-setup.md`](references/first-error-setup.md), skipping the install for anything already installed. |
 | Fix or investigate an error | The `honeybadger-debug-errors` skill. Without it, use `list_faults`, `get_fault`, and `list_fault_notices` directly. |
-| Send logs and events to Insights | The library's `insights/` docs (find the library in [`references/sdk-docs.md`](references/sdk-docs.md)); confirm events arrive with `query_insights`. |
+| Send logs and events to Insights, or decide what to log | The `honeybadger-instrumentation` skill. Without it, the library's `insights/` docs (find the library in [`references/sdk-docs.md`](references/sdk-docs.md)); confirm events arrive with `query_insights`. |
 | Track deploys | The library's deployment-tracking docs; confirm with `query_insights` (`filter event_type::str == "deploy"`). |
 | Readable backtraces in production | "Readable backtraces" in [`references/sdk-docs.md`](references/sdk-docs.md). |
 | Monitor a cron job or scheduled task | The `honeybadger-monitor-jobs` skill. Without it, use `create_check_in` after fetching the `checkins` topic from `get_reference`. |
