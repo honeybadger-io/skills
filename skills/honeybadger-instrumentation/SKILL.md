@@ -20,8 +20,8 @@ The library docs say how to call the API, and the MCP server's `get_reference` t
 
 ## How much to do
 
-- **A small logging request** ("add a log line when the export starts"): make exactly the change asked for, in the form asked: a requested log line stays a log line, with its values as structured fields where the logger supports them. Don't add a Honeybadger event next to it; if the value is something people will want to count or filter, say so in one sentence. End with a sentence or two: what changed, and anything you left out for personal-data reasons. No pitch, no project setup, no dev instrumentation check.
-- **A request to instrument something or see what's happening** ("add logging to checkout so we can see why orders fail"): run the workflow below.
+- **A small logging request** is one line at one named point ("add a log line when the export starts"): make exactly the change asked for, in the form asked: a requested log line stays a log line, with its values as structured fields where the logger supports them. Don't add a Honeybadger event next to it; if the value is something people will want to count or filter, say so in one sentence. End with a sentence or two: what changed, and anything you left out for personal-data reasons. No pitch, no project setup, no dev instrumentation check.
+- **A request to instrument something or see what's happening**: run the workflow below. Logging for a whole unit of work counts, however it's worded: "add logging to checkout so we can see why orders fail", "add logging to the order confirmation job", "log payment failures".
 
 ## Workflow
 
