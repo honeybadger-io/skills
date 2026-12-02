@@ -2,11 +2,16 @@ name: Release wizard
 
 # After Validate passes on main, release-please opens or updates the wizard's
 # release PR. Merging that PR tags wizard/vX.Y.Z and creates the GitHub release,
-# then the publish job publishes @honeybadger-io/wizard to npm through trusted
+# then the publish job stages @honeybadger-io/wizard on npm through trusted
 # publishing. npm trusts this file by name, so keep every publish step in it.
+# Nobody can install a staged version until a maintainer approves it with 2FA,
+# on npmjs.com or with npm stage approve.
 #
-# If publishing fails, re-run the failed publish job. It keeps the release job's
-# tag. Otherwise run it from the tag: gh workflow run wizard-release.yml --ref wizard/vX.Y.Z
+# If the publish job fails, check where the version got to first, since npm won't
+# stage it again: if npm view shows it published, the release is done; if npm stage
+# list shows it staged, approve it. Otherwise re-run the failed publish job, which
+# keeps the release job's tag, or run it from the tag:
+# gh workflow run wizard-release.yml --ref wizard/vX.Y.Z
 
 on:
   workflow_run:
@@ -71,8 +76,10 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: Publish to npm
+      - name: Stage on npm
         working-directory: wizard
+        # An explicit bash shell runs with pipefail, so a failed stage fails the step instead of tee's status.
+        shell: bash
         run: |
           name=$(node -p 'require("./package.json").name')
           if [ "$name" != "@honeybadger-io/wizard" ]; then
@@ -81,8 +88,24 @@ jobs:
           fi
           npm ci
           npm test
-          # npm refuses to publish a prerelease without --tag. Keep it off latest.
-          case "${TAG#wizard/v}" in
-            *-*) npm publish --tag next ;;
-            *) npm publish ;;
+          # npm refuses to stage a prerelease without --tag. Keep it off latest.
+          # A final version gets no --tag, so npm's implicit latest keeps its check
+          # against tagging a version older than the current latest.
+          # The dist-tag is fixed when the version is staged, and applied on approval.
+          version=${TAG#wizard/v}
+          case "$version" in
+            *-*) dist_tag=next; tag_args=(--tag next) ;;
+            *) dist_tag=latest; tag_args=() ;;
           esac
+          npm stage publish "${tag_args[@]}" | tee "$RUNNER_TEMP/stage.log"
+          stage_id=$(grep -o 'staged with id [^)]*' "$RUNNER_TEMP/stage.log" | cut -d' ' -f4 || true)
+          approve="npm stage approve ${stage_id:-<stage-id>}"
+          printf '%s\n' \
+            "### $name@$version is staged on npm, not published" \
+            "" \
+            "To publish it to the \`$dist_tag\` dist-tag, approve it with 2FA:" \
+            "" \
+            "- On npmjs.com, open the Staged Packages tab in your account settings, check the version and SHASUM, and click Approve." \
+            "- Or run \`$approve\`. \`npm stage list $name\` shows the stage ID." \
+            >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Approve $name@$version on npmjs.com::It is staged for $dist_tag. Approve it in the Staged Packages tab on npmjs.com, or run: $approve"
