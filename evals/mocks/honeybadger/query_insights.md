@@ -127,7 +127,7 @@ Four stories in the data above, for the `investigate-*` cases. Answer any query 
 
 ### A guest's failed checkout (sam@example.com, 2026-10-07)
 
-`process_action.action_controller` events for POST /orders carry `params.order.email` (str) and `params.order.guest` (str, `"true"` or `"false"`); other request events do not have those fields. Every request event and every `notice` event carries `request_id`. Request events from signed-in customers carry `user_id` (int); guests have none, and there is no `customer_email` field. For guests the only link to a person is `params.order.email`.
+`process_action.action_controller` events for POST /orders carry `params.order.email` (str) and `params.order.guest` (str, `"true"` or `"false"`); other request events do not have those fields. Every request event and every `notice` event carries `request_id`. Request events from signed-in customers carry `user_id` (int), and so do the `sql.active_record` and other events in those requests, because the app sets it in event context; guests have none, and there is no `customer_email` field. For guests the only link to a person is `params.order.email`.
 
 sam@example.com made exactly four requests, all on 2026-10-07 (15:04 and 15:06 Pacific):
 
