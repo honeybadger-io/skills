@@ -93,8 +93,8 @@ To confirm the test error:
 
 1. Fetch the `errors` topic with `get_reference` for the search syntax.
 2. Call `list_faults` with the project ID, `order: recent`, and `q` matching the error's
-   message. Ingestion usually takes seconds; poll a few times before concluding it's
-   missing.
+   message, or its class when you don't have the message. Ingestion usually takes
+   seconds; poll a few times before concluding it's missing.
 3. Call `get_fault` and `list_fault_notices` on the match. It counts only if the newest
    notice was created after you triggered it: Honeybadger groups repeat errors
    into one fault, so a test from an earlier install can match the search even when
