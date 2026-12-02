@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -778,6 +778,18 @@ test("repoRoot finds the git root from a subdirectory, or keeps the directory ou
   assert.equal(repoRoot(plain), plain);
 });
 
+test("repoRoot returns undefined when git takes too long, rather than guessing the directory", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 5\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  try {
+    assert.equal(repoRoot(tmp(), 500), undefined);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
 test("--scope rejects unknown values", () => {
   const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
   let result;
@@ -1037,6 +1049,14 @@ test("exec returns when a command exits, though a process it started still holds
   const started = Date.now();
   const result = await exec(process.execPath, ["-e", script]);
   assert.ok(Date.now() - started < 5000);
+  assert.deepEqual([result.status, result.stdout.trim(), result.error], [0, "out", undefined]);
+});
+
+test("exec doesn't time out a command that exited before its timeout while a process it started holds its output", async () => {
+  // Exits at about 1 second, so its timeout (1.5 seconds) passes during the 1-second wait for its output
+  const script = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit", detached: true }).unref();
+    setTimeout(() => console.log("out"), 1000);`;
+  const result = await exec(process.execPath, ["-e", script], { timeout: 1500 });
   assert.deepEqual([result.status, result.stdout.trim(), result.error], [0, "out", undefined]);
 });
 

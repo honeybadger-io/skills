@@ -261,9 +261,10 @@ export function ampHasServer(root) {
 /** How long the wizard waits for git. A slow filesystem monitor can hold git up. */
 export const GIT_TIMEOUT = 15_000;
 
-/** The root of the git repo containing cwd, or cwd outside one or if git takes longer than GIT_TIMEOUT. */
-export function repoRoot(cwd) {
-  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout: GIT_TIMEOUT });
+/** The root of the git repo containing cwd, cwd outside one, or undefined if git takes longer than timeout. */
+export function repoRoot(cwd, timeout = GIT_TIMEOUT) {
+  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout });
+  if (result.error?.code === "ETIMEDOUT") return undefined;
   const root = result.status === 0 ? result.stdout.trim() : "";
   // resolve() turns git's C:/ paths into the platform's own form
   return root ? resolve(root) : cwd;

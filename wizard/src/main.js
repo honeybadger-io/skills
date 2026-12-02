@@ -148,6 +148,10 @@ async function wizard(argv) {
   if (region === undefined) return stop();
 
   const root = repoRoot(process.cwd());
+  if (root === undefined) {
+    p.log.error(`git didn't find this project's root in ${GIT_TIMEOUT / 1000} seconds.`);
+    return stop("Setup cancelled.", 1);
+  }
   const scope =
     args.scope ??
     (yes

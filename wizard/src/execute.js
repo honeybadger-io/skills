@@ -45,6 +45,8 @@ export function exec(bin, args, { env, cwd, timeout } = {}) {
     running.add(child);
     child.on("error", (error) => finish({ error }));
     child.on("exit", (status, signal) => {
+      // The command finished: only the wait for its output is left
+      clearTimeout(timer);
       grace = setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();
