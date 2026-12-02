@@ -3,15 +3,17 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
 import {
-  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, piSource, plan, repoSource, usesSharedFolder,
+  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, repoSource, usesSharedFolder,
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
+import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import {
-  ampHasServer, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject, nodeAtLeast,
+  ampHasServer, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -233,8 +235,8 @@ test("Codex, Copilot and Pi alone get their plugins, as the README installs them
     `copilot plugin install ${PLUGIN}`,
     "pi install https://github.com/honeybadger-io/skills",
   ]);
-  // Copilot's server comes from its plugin
-  assert.deepEqual(mcpSteps(steps), [{ mcp: ["codex", "pi"], name: "honeybadger", url: MCP_URLS.us, remove: undefined }]);
+  // Copilot's and Codex's servers come from their plugins
+  assert.deepEqual(mcpSteps(steps), [{ mcp: ["pi"], name: "honeybadger", url: MCP_URLS.us, remove: undefined }]);
   assert.ok(!steps.some((s) => s.info));
 });
 
@@ -327,6 +329,47 @@ test("an agent that isn't picked but has the plugin is switched too, keeping its
   // A Codex user entry already sets its region
   const kept = plan(on("cursor"), "eu", { state: { plugins: { codex: { installed: true } }, servers: { codex: ["honeybadger"] } }, env: {} });
   assert.deepEqual(mcpSteps(kept).map((s) => s.mcp), [["cursor"]]);
+});
+
+test("Codex gets no server on the US plugin path, where its plugin has it", () => {
+  const codex = (steps) => mcpSteps(steps).filter((s) => s.mcp.includes("codex")).map((s) => s.url);
+  const state = { marketplaces: { codex: ["honeybadger"] } };
+  assert.deepEqual(codex(plan(on("codex"), "us", { state, env: {} })), []);
+  assert.deepEqual(codex(plan(on("codex"), "eu", { state, env: {} })), [MCP_URLS.eu]);
+  // A user entry overrides the plugin's server, so it's replaced: it may be an earlier EU setup
+  assert.deepEqual(codex(plan(on("codex"), "us", { state: { ...state, servers: { codex: ["honeybadger"] } }, env: {} })), [MCP_URLS.us]);
+  // No plugin with the shared folder, or without the CLI
+  assert.deepEqual(codex(plan(on("codex", "cursor"), "us", { env: {} })), [MCP_URLS.us]);
+  assert.deepEqual(codex(plan([{ ...findAgent("codex"), bin: undefined }], "us", { env: {} })), [MCP_URLS.us]);
+});
+
+test("the wizard warns before add-mcp rewrites a Codex config.toml that has comments", () => {
+  const warns = (agents, region, state) => plan(agents, region, { state: { codexComments: true, ...state }, env: {} })
+    .some((s) => /config\.toml has comments/.test(s.info ?? ""));
+  assert.equal(warns(on("codex"), "eu"), true);
+  assert.equal(warns(on("codex", "cursor"), "us"), true);
+  // Nothing is written to it
+  assert.equal(warns(on("codex"), "us"), false);
+  assert.equal(warns(on("cursor"), "us"), false);
+  // An unpicked Codex that keeps its plugin's server
+  assert.equal(warns(on("cursor"), "us", { plugins: { codex: { installed: true } } }), true);
+  assert.equal(warns(on("cursor"), "us", { plugins: { codex: { installed: true } }, servers: { codex: ["honeybadger"] } }), false);
+  assert.equal(plan(on("codex"), "eu", { env: {} }).some((s) => /comments/.test(s.info ?? "")), false);
+});
+
+test("codexConfigHasComments reads Codex's config.toml", () => {
+  const dir = tmp();
+  assert.equal(codexConfigHasComments({ CODEX_HOME: dir }), false);
+  writeFileSync(join(dir, "config.toml"), 'model = "x"\n');
+  assert.equal(codexConfigHasComments({ CODEX_HOME: dir }), false);
+  writeFileSync(join(dir, "config.toml"), '# mine\nmodel = "x"\n');
+  assert.equal(codexConfigHasComments({ CODEX_HOME: dir }), true);
+});
+
+test("global Amp removes its server away from the project, whose server amp mcp remove would take first", () => {
+  const remove = plan(on("amp"), "us", { root: "/r", env: {} }).find((s) => s.cmd?.join(" ") === "amp mcp remove honeybadger");
+  assert.equal(remove.cwd, tmpdir());
+  assert.equal(remove.ignoreFailure, true);
 });
 
 test("a plugin the wizard couldn't check isn't removed; the user gets the commands", () => {
@@ -729,4 +772,134 @@ test("project scope refuses a project root that is the home directory", () => {
   }
   assert.equal(result?.status, 1);
   assert.match(result.stdout + result.stderr, /home directory/);
+});
+
+// The step loop
+
+const recorder = () => {
+  const log = [];
+  const ui = Object.fromEntries(["start", "stop", "error", "clear"].map((name) => [name, (title) => log.push(title ? `${name} ${title}` : name)]));
+  ui.warn = (err, todo) => log.push(`warn ${err.message}: ${todo.map((cmd) => cmd.join(" ")).join("; ")}`);
+  return { log, ui };
+};
+// Fails the steps titled in failing; the others write a file named after their title.
+const runner = (failing, ran = []) => async (step) => {
+  ran.push(step.title);
+  if (failing.includes(step.title)) throw Object.assign(new Error(`${step.title} failed`), step.partial ? { written: step.partial } : {});
+  return [`${step.title}.json`];
+};
+
+test("execute runs every step and returns what they wrote", async () => {
+  const { log, ui } = recorder();
+  const result = await execute([{ title: "a", cmd: ["a"] }, { title: "b", cmd: ["b"] }], { run: runner([]), ui });
+  assert.deepEqual(result, { written: ["a.json", "b.json"], skipped: [] });
+  assert.deepEqual(log, ["start a", "stop a", "start b", "stop b"]);
+});
+
+test("execute stops at a required step that fails, keeping what was written", async () => {
+  const { log, ui } = recorder();
+  const ran = [];
+  const steps = [{ title: "a", cmd: ["a"] }, { title: "b", mcp: ["cursor"], partial: ["b-half.json"] }, { title: "c", cmd: ["c"] }];
+  const result = await execute(steps, { run: runner(["b"], ran), ui });
+  assert.equal(result.error.message, "b failed");
+  assert.deepEqual(result.written, ["a.json", "b-half.json"]);
+  assert.deepEqual(ran, ["a", "b"]);
+  assert.deepEqual(log.slice(-2), ["start b", "error b"]);
+});
+
+test("execute goes on past an optional step that fails, skipping the rest of its group", async () => {
+  const { log, ui } = recorder();
+  const ran = [];
+  const steps = [
+    { title: "enable", cmd: ["copilot", "mcp", "enable", "honeybadger"], optional: true, group: "copilot" },
+    { title: "other", cmd: ["other"] },
+    { title: "remove", mcp: ["github-copilot-cli"], remove: true, optional: true, group: "copilot", command: ["copilot", "mcp", "remove", "honeybadger-eu"] },
+    { title: "alone", cmd: ["alone"], optional: true },
+  ];
+  const result = await execute(steps, { run: runner(["enable", "alone"], ran), ui });
+  assert.deepEqual(ran, ["enable", "other", "alone"]);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.written, ["other.json"]);
+  // The commands for the user to run, add-mcp steps by their CLI equivalent
+  assert.deepEqual(result.skipped, [["copilot", "mcp", "enable", "honeybadger"], ["copilot", "mcp", "remove", "honeybadger-eu"], ["alone"]]);
+  assert.ok(log.includes("warn enable failed: copilot mcp enable honeybadger; copilot mcp remove honeybadger-eu"));
+});
+
+test("execute passes over a failed step with ignoreFailure", async () => {
+  const { log, ui } = recorder();
+  const steps = [{ title: "remove", cmd: ["amp", "mcp", "remove", "honeybadger"], ignoreFailure: true }, { title: "add", cmd: ["add"] }];
+  const result = await execute(steps, { run: runner(["remove"]), ui });
+  assert.deepEqual(result, { written: ["add.json"], skipped: [] });
+  assert.deepEqual(log, ["start remove", "clear", "start add", "stop add"]);
+});
+
+test("execute stops on SIGINT, whatever kind of step was running, and stops its command", async () => {
+  const { ui } = recorder();
+  const signals = new EventEmitter();
+  const ran = [];
+  let stopped = 0;
+  const run = async (step) => {
+    ran.push(step.title);
+    signals.emit("SIGINT");
+    throw new Error("killed");
+  };
+  const steps = [{ title: "a", cmd: ["a"], ignoreFailure: true }, { title: "b", cmd: ["b"] }];
+  assert.deepEqual(await execute(steps, { run, ui, signals, stop: () => stopped++ }), { written: [], skipped: [], cancelled: true });
+  assert.deepEqual(ran, ["a"]);
+  assert.equal(stopped, 1);
+  assert.equal(signals.listenerCount("SIGINT") + signals.listenerCount("exit"), 0);
+});
+
+// In a terminal the spinner reads Ctrl-C as a key and calls process.exit(0)
+test("execute stops the running command and exits 130 when the process exits during a step", async () => {
+  const { ui } = recorder();
+  const signals = new EventEmitter();
+  let stopped = 0;
+  const run = async () => signals.emit("exit");
+  await execute([{ title: "a", cmd: ["a"] }], { run, ui, signals, stop: () => stopped++ });
+  assert.equal(stopped, 1);
+  assert.equal(signals.exitCode, 130);
+  // Afterwards, the wizard's own exit code stands
+  const quiet = new EventEmitter();
+  await execute([], { ui, signals: quiet });
+  quiet.emit("exit");
+  assert.equal(quiet.exitCode, undefined);
+});
+
+test("stopRunning stops a command exec is running", async () => {
+  const pending = exec(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+  setTimeout(stopRunning, 200);
+  const result = await pending;
+  assert.equal(result.status === 0, false);
+});
+
+test("exec returns a command's output and status without throwing", async () => {
+  const ok = await exec(process.execPath, ["-e", "console.log('out'); console.error('err'); process.exit(3)"]);
+  assert.deepEqual([ok.status, ok.stdout.trim(), ok.stderr.trim()], [3, "out", "err"]);
+  const missing = await exec("hb-wizard-no-such-command", []);
+  assert.equal(missing.error.code, "ENOENT");
+});
+
+test("runStep runs a command in the step's directory and reports its failure with its output", async () => {
+  const dir = tmp();
+  const script = "require('fs').writeFileSync('ran', process.env.HB_STEP)";
+  assert.deepEqual(await runStep({ cmd: [process.execPath, "-e", script], cwd: dir, env: { HB_STEP: "yes" }, writes: ["ran"] }), ["ran"]);
+  assert.equal(readFileSync(join(dir, "ran"), "utf8"), "yes");
+  await assert.rejects(runStep({ cmd: [process.execPath, "-e", "console.error('nope'); process.exit(1)"] }), /failed:\nnope$/);
+});
+
+// The whole wizard, with no agent CLIs on PATH
+
+const wizard = (args, { home = tmp(), cwd = tmp() } = {}) => {
+  const bin = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
+  // PATH keeps git and node's directory out, so no agent's CLI is found
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), PATH: tmp(), CI: "1" };
+  return execFileSync(process.execPath, [bin, ...args], { cwd, encoding: "utf8", stdio: "pipe", env });
+};
+
+test("the wizard doesn't say Honeybadger is installed when steps are left for the user", () => {
+  const out = wizard(["--yes", "--agent", "claude", "--no-launch"]);
+  assert.match(out, /claude plugin install/);
+  assert.match(out, /Almost done\. Finish the steps above, then start your agent\./);
+  assert.doesNotMatch(out, /Honeybadger is installed/);
 });

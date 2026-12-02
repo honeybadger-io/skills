@@ -7,18 +7,16 @@ import spawn from "cross-spawn";
 import {
   AGENTS,
   PROMPT,
-  SKILLS_CLI,
-  SKILLS_CLI_NODE,
   findAgent,
   piSource,
   plan,
   usesSharedFolder,
 } from "./agents.js";
 import { banner, colorSupport } from "./banner.js";
+import { exec, execute } from "./execute.js";
 import {
-  addMcpServer,
   ampHasServer,
-  commandEnv,
+  codexConfigHasComments,
   copilotDisablesHoneybadger,
   findBin,
   homePath,
@@ -26,14 +24,12 @@ import {
   isCI,
   looksLikeProject,
   mcpServerNames,
-  nodeAtLeast,
   parseCodexPlugins,
   parseCopilotPlugins,
   parseMarketplaces,
   parseClaudePlugins,
   parsePiPackages,
   projectPaths,
-  removeMcpServer,
   repoRoot,
   shellQuote,
 } from "./install.js";
@@ -225,13 +221,6 @@ async function wizard(argv) {
   const state = await findState(all, agents, scope, root);
   spin.clear();
   const steps = plan(agents, region, { scope, root, cwd: process.cwd(), state });
-  const skills = steps.find((step) => step.cmd?.includes(SKILLS_CLI));
-  if (skills && !nodeAtLeast(SKILLS_CLI_NODE)) {
-    p.log.error(
-      `Installing the skills into ${project ? skills.writes[0] : "~/.agents/skills"} needs Node ${SKILLS_CLI_NODE} or later; this is Node ${process.versions.node}.`,
-    );
-    return stop("Upgrade Node and run the wizard again.", 1);
-  }
   const claude = agents.find((agent) => agent.id === "claude" && agent.bin);
   // In project scope, Claude Code's server comes from .mcp.json, unless the wizard couldn't write it.
   const claudeServer = project ? steps.some((step) => step.mcp?.includes("claude-code")) : claude;
@@ -247,38 +236,27 @@ async function wizard(argv) {
       if (!go) return stop();
     }
   }
-  const failed = new Set();
-  const written = [];
-  for (const [i, step] of (dryRun ? [] : auto).entries()) {
-    if (step.group && failed.has(step.group)) continue;
-    const spin = p.spinner();
-    spin.start(step.title);
-    try {
-      written.push(...run(step));
-      spin.stop(step.title);
-    } catch (err) {
-      if (step.ignoreFailure) {
-        spin.clear();
-        continue;
-      }
-      spin.error(step.title);
-      if (step.optional) {
-        // The rest of its group depends on it
-        const skipped = step.group ? auto.slice(i + 1).filter((later) => later.group === step.group) : [];
-        if (step.group) failed.add(step.group);
-        // add-mcp steps carry the CLI command that does the same, for the user to run
-        const todo = [step, ...skipped].map((later) => later.cmd ?? later.command).filter(Boolean);
+  let progress;
+  const { written, skipped, error, cancelled } = await execute(dryRun ? [] : auto, {
+    ui: {
+      start: (title) => {
+        progress = p.spinner();
+        progress.start(title);
+      },
+      stop: (title) => progress.stop(title),
+      error: (title) => progress.error(title),
+      clear: () => progress.clear(),
+      warn: (err, todo) =>
         p.log.warn(
           [`${err.message}`, "The wizard went on without this step. Run these yourself:", ...todo.map((cmd) => `  $ ${cmd.map(quote).join(" ")}`)]
             .join("\n"),
-        );
-        continue;
-      }
-      p.log.error(err.message);
-      if (err.written) written.push(...err.written);
-      if (project) showWritten(root, written);
-      return stop("Setup didn't finish. Fix the error above and run the wizard again.", 1);
-    }
+        ),
+    },
+  });
+  if (cancelled || error) {
+    if (error) p.log.error(error.message);
+    if (project) showWritten(root, written);
+    return cancelled ? stop("Setup cancelled.", 130) : stop("Setup didn't finish. Fix the error above and run the wizard again.", 1);
   }
   if (project) showWritten(root, written);
   for (const step of manual) {
@@ -306,13 +284,18 @@ async function wizard(argv) {
   }
 
   // Start an agent, or say how to.
+  // Steps the wizard left to the user: without them, an agent may not have the skills or the MCP server yet.
+  const pending = manual.length > 0 || skipped.length > 0;
   const agent = await pickLaunch(agents, { skip: args["no-launch"], yes });
   if (!agent) {
     showPrompt(agents, away);
-    p.outro("Honeybadger is installed.");
+    p.outro(pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.");
     return 0;
   }
-  p.outro(`Starting ${agent.name}. When it asks, log in to Honeybadger in your browser.`);
+  p.outro(
+    `Starting ${agent.name}. When it asks, log in to Honeybadger in your browser.` +
+      (pending ? " The steps above still need doing." : ""),
+  );
   const result = spawn.sync(agent.bin, agent.launch(PROMPT), { stdio: "inherit", cwd: project ? root : undefined });
   return result.status ?? 1;
 }
@@ -399,83 +382,67 @@ function list(agents, type = "conjunction") {
  */
 async function findState(all, agents, scope, root) {
   const picked = (id) => agents.some((agent) => agent.id === id && agent.bin);
+  const sharedSkills = honeybadgerSkillsIn([join(homedir(), ".agents", "skills")]);
+  // The agents' CLIs are slow to start, so they're asked together.
+  const plugins = async (ids) => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await findPlugin(id)])));
   if (scope === "project") {
     // Global setup, only for the notes about skills loading twice
-    const state = {
-      plugins: {},
-      sharedSkills: honeybadgerSkillsIn([join(homedir(), ".agents", "skills")]),
+    return {
+      plugins: await plugins(["codex", "copilot", "claude"].filter(picked)),
+      sharedSkills,
       projectFiles: {
         githubMcp: existsSync(join(root, ".github", "mcp.json")),
         mcpJson: existsSync(join(root, ".mcp.json")),
         ampServer: ampHasServer(root),
       },
+      ...(agents.some((agent) => agent.id === "copilot") ? { copilotDisabled: copilotDisablesHoneybadger() } : {}),
     };
-    if (picked("codex")) state.plugins.codex = findPlugin("codex");
-    if (picked("copilot")) state.plugins.copilot = findPlugin("copilot");
-    if (agents.some((agent) => agent.id === "copilot")) state.copilotDisabled = copilotDisablesHoneybadger();
-    if (picked("claude")) state.plugins.claude = findPlugin("claude");
-    return state;
   }
+  // Any plugin agent on PATH, picked or not: with the shared folder, its plugin would load the skills twice.
+  const shared = usesSharedFolder(agents, { sharedSkills });
+  const listed = ["claude", ...(shared ? [] : ["codex", "copilot"])].filter(picked);
+  const [servers, found, names] = await Promise.all([
+    mcpServerNames(["codex", "github-copilot-cli"]),
+    plugins(shared ? all.filter((agent) => agent.plugin && agent.bin).map((agent) => agent.id) : []),
+    Promise.all(listed.map(marketplaces)),
+  ]);
   const state = {
     marketplaces: {},
-    plugins: {},
-    sharedSkills: honeybadgerSkillsIn([join(homedir(), ".agents", "skills")]),
-    servers: await mcpServerNames(["codex", "github-copilot-cli"]),
+    plugins: found,
+    sharedSkills,
+    servers,
     copilotDisabled: copilotDisablesHoneybadger(),
+    codexComments: codexConfigHasComments(),
   };
-  if (picked("claude")) state.marketplaces.claude = marketplaces("claude");
-  if (usesSharedFolder(agents, state)) {
-    // Any plugin agent on PATH, picked or not: its plugin would load the skills twice.
-    for (const agent of all.filter((agent) => agent.plugin && agent.bin)) {
-      state.plugins[agent.id] = findPlugin(agent.id);
-    }
-  } else {
-    for (const id of ["codex", "copilot"]) if (picked(id)) state.marketplaces[id] = marketplaces(id);
-  }
+  // A CLI that can't list its marketplaces gets no entry
+  listed.forEach((id, i) => {
+    if (names[i]) state.marketplaces[id] = names[i];
+  });
   return state;
 }
 
 /** Names of a CLI's plugin marketplaces, or undefined if it can't list them. */
-function marketplaces(bin) {
-  const stdout = output(bin, ["plugin", "marketplace", "list", "--json"]);
+async function marketplaces(bin) {
+  const stdout = await output(bin, ["plugin", "marketplace", "list", "--json"]);
   return (stdout !== undefined && parseMarketplaces(stdout)) || undefined;
 }
 
 /** { installed: true or false, sources? }, or installed: null if the agent's CLI can't say. */
-function findPlugin(id) {
+async function findPlugin(id) {
   const [args, parse] = {
     claude: [["plugin", "list", "--json"], parseClaudePlugins],
     codex: [["plugin", "list", "--json"], parseCodexPlugins],
     copilot: [["plugin", "list", "--json"], parseCopilotPlugins],
     pi: [["list"], (stdout) => parsePiPackages(stdout, piSource())],
   }[id];
-  const stdout = output(id, args);
+  const stdout = await output(id, args);
   return (stdout !== undefined && parse(stdout)) || { installed: null };
 }
 
 /** A command's stdout, or undefined if it fails. */
-function output(bin, args) {
-  const result = spawn.sync(bin, args, { encoding: "utf8" });
+async function output(bin, args) {
+  const result = await exec(bin, args);
   return result.status === 0 ? result.stdout : undefined;
-}
-
-/** Runs a step. Returns the paths it wrote, if it says. */
-function run(step) {
-  if (step.cmd) {
-    const [bin, ...rest] = step.cmd;
-    const result = spawn.sync(bin, rest, { encoding: "utf8", env: commandEnv(bin, step.env), cwd: step.cwd });
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      const output = (result.stderr || result.stdout || "").trim();
-      throw new Error(`\`${step.cmd.join(" ")}\` failed${output ? `:\n${output}` : "."}`);
-    }
-    return step.writes ?? [];
-  } else if (step.mcp && step.remove) {
-    removeMcpServer(step.mcp, step.name, { local: step.local, cwd: step.cwd });
-  } else if (step.mcp) {
-    return addMcpServer(step.mcp, step.name, step.url, { local: step.local, cwd: step.cwd });
-  }
-  return [];
 }
 
 function describe(step) {
