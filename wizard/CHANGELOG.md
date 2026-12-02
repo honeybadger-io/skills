@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0-rc.1 (2026-12-02)
+
+
+### Features
+
+* **wizard:** add a project scope ([#17](https://github.com/honeybadger-io/skills/issues/17)) ([326b6a4](https://github.com/honeybadger-io/skills/commit/326b6a4a8f71af74d7f6566c5c6f70ff28d0ce7d))
+* **wizard:** add npx @honeybadger-io/wizard ([#2](https://github.com/honeybadger-io/skills/issues/2)) ([198fea1](https://github.com/honeybadger-io/skills/commit/198fea1147b0c41c04cd1aac09e863ca6dfa4404))
+* **wizard:** install skills from GitHub with the skills CLI ([#9](https://github.com/honeybadger-io/skills/issues/9)) ([7c0258f](https://github.com/honeybadger-io/skills/commit/7c0258fee805cd117db0f60d6effb1d093e1ee20))
+* **wizard:** install the Codex, Copilot and Pi plugins unless the run uses ~/.agents/skills ([#15](https://github.com/honeybadger-io/skills/issues/15)) ([8cdcd78](https://github.com/honeybadger-io/skills/commit/8cdcd78e8de8e409c7cbf9e6359c6e4d56a3fea4))
+* **wizard:** set up Antigravity CLI ([#28](https://github.com/honeybadger-io/skills/issues/28)) ([df32369](https://github.com/honeybadger-io/skills/commit/df32369081f2a5f49b44406f005dda4849c9b2cd))
+
+
+### Bug Fixes
+
+* **wizard:** plain progress without a terminal, and flag Amp's amp-write-meta file ([#24](https://github.com/honeybadger-io/skills/issues/24)) ([14e4a6f](https://github.com/honeybadger-io/skills/commit/14e4a6fc09eaec5739aa0b799a64699348b5b25a))
+* **wizard:** protect user config and show progress before the first release ([#21](https://github.com/honeybadger-io/skills/issues/21)) ([8b3f1a8](https://github.com/honeybadger-io/skills/commit/8b3f1a887911615e8af0b254ef809105c91627e9))
