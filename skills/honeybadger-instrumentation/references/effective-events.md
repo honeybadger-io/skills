@@ -1,4 +1,4 @@
-# Shaping events
+# Effective events
 
 ## Logs and events
 
