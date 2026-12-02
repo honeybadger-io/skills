@@ -2,8 +2,6 @@
 
 ## Logs and events
 
-A log is words; an event is data. In Insights both arrive as JSON objects with fields (a shipped log line's text lands in `message`), so the difference is shape and intent:
-
 - A **log** is a line written mid-work, often free text, several per unit of work. Good for "what was happening right before".
 - An **event** is a structured record of a unit of work or an occurrence, with fields meant to be queried. Good for "how many, which ones, who".
 
