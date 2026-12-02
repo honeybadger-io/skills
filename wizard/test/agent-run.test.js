@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { AGENTS, PROMPT } from "../src/agents.js";
+import { AGENTS, prompt } from "../src/agents.js";
 import { AGENT_SIGNS, detectAgent, missingFlags, missingFlagsMessage, nextSteps } from "../src/agent-run.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hb-wizard-"));
@@ -113,14 +113,15 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
 });
 
 test("nextSteps tells the agent what was installed and what to do next", () => {
-  const text = nextSteps({ agents: "Claude Code", project: false, region: "eu", pending: false, prompt: PROMPT });
+  const text = nextSteps({ agents: "Claude Code", project: false, region: "eu", pending: false, prompt: prompt("eu") });
   assert.equal(text.split("\n")[0], "Honeybadger's skills and MCP server are installed for Claude Code, for all projects, in the EU region.");
   assert.match(text, /usually load only in a new session, so assume this session doesn't have them\./);
   assert.match(text, /follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\./);
-  assert.ok(text.includes(`start a new session in this directory and enter: "${PROMPT}"`));
+  assert.ok(text.includes(`start a new session in this directory and enter: "${prompt("eu")}"`));
+  assert.doesNotMatch(text, /Antigravity/);
   assert.doesNotMatch(text, /weren't done/);
 
-  const project = nextSteps({ agents: "Codex and Pi", project: true, region: "us", dir: "~/app", pending: true, prompt: PROMPT });
+  const project = nextSteps({ agents: "Codex and Pi", project: true, region: "us", dir: "~/app", pending: true, prompt: prompt("us") });
   assert.match(project, /for Codex and Pi, for this project, in the US region\./);
   assert.match(project, /new session in ~\/app and enter/);
   assert.match(project, /Some steps above weren't done\. Show them to the user, or run the commands yourself\.$/);
@@ -168,6 +169,21 @@ test("an agent run installs, never starts an agent, and ends with the next steps
   assert.equal(result.status, 0, result.out);
   assert.ok(!existsSync(started), "started OpenCode");
   assert.match(result.out, /Honeybadger's skills and MCP server are installed for OpenCode, for all projects, in the EU region\./);
-  assert.ok(result.out.includes(PROMPT));
+  assert.ok(result.out.includes(prompt("eu")));
   assert.doesNotMatch(result.out, /Start your agent with|Starting OpenCode/);
+});
+
+test("an agent run that sets up Antigravity CLI doesn't start it, and says how to log in there", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  const started = join(bin, "started");
+  writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
+  writeFileSync(join(bin, "agy"), `#!/bin/sh\ntouch ${JSON.stringify(started)}\nexit 0\n`);
+  for (const name of ["npx", "agy"]) chmodSync(join(bin, name), 0o755);
+  const result = run(["--agent", "antigravity", "--region", "us", "--scope", "global", "--yes"],
+    { env: { CLAUDECODE: "1" }, path: bin });
+  assert.equal(result.status, 0, result.out);
+  assert.ok(!existsSync(started), "started Antigravity CLI");
+  assert.match(result.out, /installed for Antigravity CLI, for all projects, in the US region\./);
+  assert.ok(result.out.includes("- In Antigravity CLI, type /mcp, select honeybadger and choose Authenticate to log in to Honeybadger."));
+  assert.doesNotMatch(result.out, /Start your agent with/);
 });

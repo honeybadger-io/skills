@@ -304,7 +304,8 @@ async function wizard(argv) {
       return 0;
     }
     const pending = manual.length > 0 || skipped.length > 0;
-    p.outro(nextSteps({ agents: list(agents), project, region, dir: away && homePath(away), pending, prompt: PROMPT }));
+    const logins = agents.filter((a) => a.login).map((a) => `In ${a.name}, ${a.login} to log in to Honeybadger.`);
+    p.outro(nextSteps({ agents: list(agents), project, region, dir: away && homePath(away), pending, prompt: prompt(region), logins }));
     return 0;
   }
 

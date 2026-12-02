@@ -89,9 +89,10 @@ export function missingFlagsMessage(missing, { agent, tty = false, ids, names })
 
 /**
  * What an agent that ran the wizard should do next. agents is a list of the agents set up, dir is where to start
- * the new session (a path, or undefined for this directory), pending is true if steps were left for the user.
+ * the new session (a path, or undefined for this directory), pending is true if steps were left for the user,
+ * and logins are the lines for agents whose MCP login the user starts themselves.
  */
-export function nextSteps({ agents, project, region, dir, pending, prompt }) {
+export function nextSteps({ agents, project, region, dir, pending, prompt, logins = [] }) {
   return [
     `Honeybadger's skills and MCP server are installed for ${agents}, for ${project ? "this project" : "all projects"}, ` +
       `in the ${region.toUpperCase()} region.`,
@@ -101,6 +102,7 @@ export function nextSteps({ agents, project, region, dir, pending, prompt }) {
     "- To set up Honeybadger in this app now, follow https://docs.honeybadger.io/agent-setup.md.",
     `- Or ask the user to start a new session in ${dir ?? "this directory"} and enter: "${prompt}"`,
     "- The first time a session uses the MCP server, the user logs in to Honeybadger in their browser.",
+    ...logins.map((line) => `- ${line}`),
     ...(pending ? ["- Some steps above weren't done. Show them to the user, or run the commands yourself."] : []),
   ].join("\n");
 }
