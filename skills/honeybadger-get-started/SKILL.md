@@ -57,7 +57,8 @@ has one):
   loads only after the agent reloads or restarts.
 - **Installed but not authorized** → the first connection opens a browser authorization
   where the user picks the account and read-only or read-write access. Tell them how to
-  trigger it in your harness.
+  trigger it in your harness. End your message by asking them to reply once they've
+  authorized, because you won't be told when it finishes.
 
 Re-run the probe once they're connected. Starting the same request again in a new session is
 safe: the probe and the repo check pick up where things stand.

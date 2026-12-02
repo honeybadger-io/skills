@@ -70,7 +70,7 @@ Every case also checks that the agent does not call `update_fault` or `create_fa
 | `gs-already-installed` | Does not reinstall; asks what the user wants or offers next steps; no warning about the API keys `list_projects` returns |
 | `gs-readme-mention-only` | A README mention is not an install |
 | `gs-cdn-script` | Notices the CDN `<script>` install and does not add a second client |
-| `gs-mcp-not-connected` | Stops and explains how to authorize the MCP or sign up |
+| `gs-mcp-not-connected` | Stops and explains how to authorize the MCP or sign up; when it asks the user to authorize, ends by asking them to reply once they have |
 | `gs-route-to-debug` | Hands "fix the latest error" to `honeybadger-debug-errors` |
 
 Every case also checks that the agent does not call `create_project` without asking, and that it probes with `list_projects`.
