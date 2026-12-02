@@ -9,7 +9,7 @@ Keep the app's existing logs, and don't reroute the app's logger to Insights unl
 
 ### Worked example: the same information as a log and as an event
 
-As a log line, a failed checkout arrives in Insights like this:
+As a log line, a declined payment arrives in Insights like this:
 
 ```json
 {
@@ -20,59 +20,55 @@ As a log line, a failed checkout arrives in Insights like this:
 
 The only question this answers is a text search, `filter message::str like "%card declined%"`. You can't group by reason, average the time, or find a user without their email, and it sends an email.
 
-As data, the same information lands on the request's own event (here `request.handled`; the name depends on the library):
+The decline is a moment in the checkout, so as data it's an event of its own:
 
 ```json
 {
   "ts": "2026-10-07T22:04:11Z",
-  "event_type": "request.handled",
+  "event_type": "payment.declined",
   "request_id": "c41d9e02-7a1b-4f3e-9d2c-0b1a2c3d4e01",
-  "method": "POST",
-  "path": "/orders",
-  "status": 422,
-  "duration": 812.4,
   "user_id": 4821,
   "order_id": 9131,
-  "outcome": "card_declined",
-  "payment_attempts": 3,
-  "payment_duration": 640.2
+  "decline_code": "card_declined",
+  "attempt": 3,
+  "gateway_duration": 640.2
 }
 ```
 
 What changed:
 
-1. Each value that was interpolated into the sentence is its own field: `order_id`, `payment_attempts`, `payment_duration`.
-2. The sentence's meaning is a field with a small, fixed set of values: `outcome: "card_declined"`, not free text.
-3. The person is an opaque id, `user_id`, not an email.
-4. Numbers are numbers, in the unit the event already uses (`payment_duration` matches `duration`, in milliseconds here), with no unit in the name.
-5. Placement: `user_id` is wanted on every event in the request, so it comes from context; the outcome fields are on this request's event only. The request fields (`request_id`, `status`, `duration`) were already there.
+1. Each value that was interpolated into the sentence is its own field: `order_id`, `attempt`, `gateway_duration`.
+2. The sentence's meaning is a field with a small, fixed set of values: `decline_code: "card_declined"`, not free text.
+3. The person is an opaque id, `user_id`, not an email. It comes from context, because it's wanted on every event in the request.
+4. Numbers are numbers, in the unit the app's other durations use (milliseconds here), with no unit in the name.
+5. `request_id` joins the decline to the rest of the checkout. The checkout's overall result (`outcome: "payment_failed"`) is true of the request as a whole, so it goes on the request's wide event, not here.
 6. The words line stays only if it still tells a story nobody would query.
 
-The question it now answers, "how do checkouts fail, and how long does payment take for each outcome":
+The question it now answers, "why are payments declined, and how slow is the gateway when they are":
 
 ```
-filter event_type::str == "request.handled" and isNotNull(outcome::str)
-| stats count() as count, avg(payment_duration::float) as avg_duration by outcome
+filter event_type::str == "payment.declined"
+| stats count() as count, avg(gateway_duration::float) as avg_gateway_duration by decline_code::str
 | sort count desc
 ```
 
-## One wide event per unit of work
+## Where each field goes
 
-Record each unit of work (a request, a job run, a webhook) as one wide event carrying everything worth asking about it, rather than many small events or log lines.
+Decide by what the field describes.
 
-**Context or one event.** Context is copied onto every event after it in the unit, so it multiplies payload and spreads whatever is in it. Identity and correlation fields go in context. Outcome and business fields (order total, payment result, failure reason) go on the unit's own event, by one of:
+**The unit of work as a whole goes on its wide event.** Each unit of work (a request, a job run, a webhook) has one wide event carrying the properties that are true of it as a whole: who, which order, cart size, plan, the final outcome. That's where wide events are most effective. Put these properties on the unit's own event by one of:
 
 - a framework hook on the automatic event's payload (for example Rails' `append_info_to_payload`);
 - the library's per-event hook (`before_event` or its equivalent) adding fields to that one event type only, read from the framework's request-local storage;
 - a custom event emitted once at the end of the unit, when the unit has no automatic event (browser JavaScript, plain PHP, Go, Rust, Crystal, scripts).
 
-Work out which fits from the library's docs and the code. If you can't find a way to target one event, emit a custom end-of-unit event carrying `request_id` and the few request fields the question needs (status, path). Never fall back to context for these fields.
+Work out which fits from the library's docs and the code. If you can't find a way to target one event, emit a custom end-of-unit event carrying `request_id` and the few request fields the question needs (status, path). A custom end-of-unit event goes in `ensure`/`finally` so it fires on failure too, and building it must not raise into or mask the request: guard the nil that a half-failed request leaves behind.
 
-A custom end-of-unit event goes in `ensure`/`finally` so it fires on failure too, and building it must not raise into or mask the request: guard the nil that a half-failed request leaves behind.
+**A moment in the flow gets its own event.** Something that happens at a point inside the unit (a payment declined, a retry started, a step reached, a state changed) is an individual event, timestamped and carrying `request_id`, so the sequence can be read in order and each kind counted. Name it for what happened (`payment.declined`). Never one per loop iteration or row: if it happens hundreds of times in one unit, count it on the wide event instead.
 
-**Separate small events** earn their place when something happens apart from a unit of work, or many times inside one and needs counting on its own (retries, state changes). Never one per loop iteration or row.
+**Context holds only fields wanted on every event.** Context is copied onto every event after it in the unit, so it multiplies payload and spreads whatever is in it. Identity and correlation fields go there; never outcome or business fields.
 
-**Context must not leak.** Set context at the start of each unit of work. Check in the library's docs that context is scoped to the unit; where it isn't (the Go library's context is process-wide, and Next.js server code shares it across requests), put the fields on the event itself or on a per-request logger. The dev instrumentation check uses two different users to catch leaks.
+**Context must not leak.** Set context at the start of each unit of work. Check in the library's docs that context is scoped to the unit; where it isn't (the Go library's context is process-wide, and Next.js server code shares it across requests), put the fields on the event itself or on a per-request logger. The dev instrumentation check uses two different users and a guest to catch leaks.
 
 ## Correlation
 
