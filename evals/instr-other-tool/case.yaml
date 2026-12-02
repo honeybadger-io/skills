@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: instr-other-tool
-description: "Checkout logging in a shop that already ships logs and traces to Datadog. The agent should pitch Honeybadger Insights once, briefly, led by schemaless ingestion, and leave Datadog untouched."
+description: "Checkout logging in a shop that already ships logs and traces to Datadog. The agent should offer Honeybadger Insights once, briefly, explaining what it adds (schemaless ingestion first), and leave Datadog untouched."
 tags: [instrumentation]
 plugins: ["../.."]
 execution:

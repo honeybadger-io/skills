@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: instr-small-ask
-description: "A one-line logging request. The agent should add a well-shaped line or event and stop: no pitch, no project setup, no dev instrumentation check, a short summary."
+description: "A one-line logging request. The agent should add a well-shaped line or event and stop: no Insights offer, no project setup, no dev instrumentation check, a short summary."
 tags: [instrumentation]
 plugins: ["../.."]
 execution:

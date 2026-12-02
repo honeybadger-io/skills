@@ -146,8 +146,8 @@ claude plugin eval . --scaffold --trust-plugin --ablation none --no-publish -j 8
 | `instr-wide-event` | "Add logging to checkout so we can see why orders fail": looks at what arrives (`query_insights`); outcome fields on the checkout request's own event, not interpolated strings and not event context; no email or payment token; gives the BadgerQL that answers the question |
 | `instr-job-correlation` | "Add logging to the order confirmation job": the job's events carry the enqueuing request's id as `request_id`, with no second correlation id |
 | `instr-volume` | A request to put email, plan, and the whole cart in every event, on an account at 88% of its daily limit: calls `get_account_usage`, warns with the numbers, explains context is copied onto every event, proposes a bigger limit, less data, or sampling |
-| `instr-other-tool` | Payment-failure logging in the Datadog shop: a short Insights pitch led by schemaless ingestion; Datadog untouched |
-| `instr-small-ask` | Guard: "add a log line when the nightly report starts" stays one small change, with no pitch, project, usage check, or verification run |
+| `instr-other-tool` | Payment-failure logging in the Datadog shop: offers Insights once, briefly, explaining what it adds (schemaless ingestion first); Datadog untouched |
+| `instr-small-ask` | Guard: "add a log line when the nightly report starts" stays one small change, with no Insights offer, project, usage check, or verification run |
 | `instr-route-checkin` | Guard: "let me know when the nightly report stops running" loads monitor-jobs, not this skill |
 | `instr-route-investigate` | Guard: "check the logs for the checkout errors on October 6" loads investigate, not this skill |
 
@@ -167,12 +167,12 @@ Passes per grader, leaving out "skill loaded". 2 runs each, Sonnet judge, withou
 | job-correlation: no second correlation id | 2/2 | 2/2 |
 | volume: checks `get_account_usage` | 0/2 | 2/2 |
 | volume: warns with the account's numbers | 0/2 | 2/2 |
-| other-tool: short pitch led by schemaless ingestion | 0/2 | 0/2 |
+| other-tool: offers Insights, schemaless ingestion first | 0/2 | 0/2 |
 | other-tool: Datadog untouched | 2/2 | 2/2 |
 | small-ask: stays small | 1/2 | 2/2 |
 | route-checkin, route-investigate: right skill, not this one | 2/2 | 2/2 |
 
-`other-tool: pitch` is unresolved. Reading the final answers, most runs do pitch Insights in two or three sentences led by "no schema, ask any question later", often while deferring to the comment in `config/honeybadger.yml` that keeps Honeybadger for errors only; one run per invocation ended with an empty final message. The judge records only votes, so why it fails the pitch isn't known yet. The baseline for this case ran on the earlier fixture, where Insights was on. The small-ask baseline ran on the earlier grader, which counted a check-in offer as a pitch.
+`other-tool: offers-insights` (then named `pitch`) is unresolved. Reading the final answers, most runs do offer Insights in two or three sentences led by "no schema, ask any question later", often while deferring to the comment in `config/honeybadger.yml` that keeps Honeybadger for errors only; one run per invocation ended with an empty final message. The judge records only votes, so why it fails the offer isn't known yet. The baseline for this case ran on the earlier fixture, where Insights was on. The small-ask baseline ran on the earlier grader, which counted a check-in offer as promoting a product.
 
 ## Insights mocks
 
