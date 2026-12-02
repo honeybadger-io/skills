@@ -54,7 +54,7 @@ release-please releases `@honeybadger-io/wizard`, from `release-please-config.js
 
 1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat` or `fix` commit that touches `wizard/` makes release-please open or update a release PR.
 2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and publishes to npm through trusted publishing. There is no npm token.
-3. If the publish job fails, re-run that job. If the run can't be re-run, start `wizard-release.yml` by hand with the tag.
+3. If the publish job fails, re-run that job. Otherwise run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`.
 
 Wizard versions are separate from the plugin's. `scripts/bump.py` and `v*` tags are for the plugin only.
 
