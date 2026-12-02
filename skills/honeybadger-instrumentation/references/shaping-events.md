@@ -7,47 +7,51 @@
 
 Keep the app's existing logs, and don't reroute the app's logger to Insights unless the user asks: it sends every existing log line (in browser JavaScript, every visitor's console calls), usually more volume than the question needs. Some libraries suggest a separate logger for Insights instead (Go); follow the library's docs. When asked to "log" something someone will want to count or filter on, make it a field on an event, not a value interpolated into a string. Free-text lines stay for narrative and debugging detail.
 
-### Worked example: from a string to an event (Rails)
+### Worked example: the same information as a log and as an event
 
-Before:
+As a log line, a failed checkout arrives in Insights like this:
 
-```ruby
-Rails.logger.info("Order #{order.id} failed for #{user.email}: card declined after #{attempts} attempts (#{elapsed}ms)")
+```json
+{
+  "ts": "2026-10-07T22:04:11Z",
+  "message": "Order 9131 failed for sam@example.com: card declined after 3 attempts (640ms)"
+}
 ```
 
 The only question this answers is a text search, `filter message::str like "%card declined%"`. You can't group by reason, average the time, or find a user without their email, and it sends an email.
 
-Steps:
+As data, the same information lands on the request's own event (here `request.handled`; the name depends on the library):
 
-1. Each interpolated value becomes a field: `order_id`, `payment_attempts`, `payment_duration`.
-2. The sentence's meaning becomes a field with a small, fixed set of values: `outcome: "card_declined"`, not free text.
-3. People become opaque ids: `user_id`, not email.
-4. Numbers stay numbers, in the unit the field already uses elsewhere (Rails `duration` is milliseconds), with no unit in the name.
-5. Placement: `user_id` is wanted on every event, so it goes in context; the outcome fields belong on this request's event only.
-6. Keep the words line only if it still tells a story nobody would query.
-
-After:
-
-```ruby
-class ApplicationController < ActionController::Base
-  before_action { Honeybadger.event_context(user_id: current_user&.id) }
-end
-
-class OrdersController < ApplicationController
-  # Rails adds these to the process_action.action_controller payload,
-  # which the Honeybadger gem sends as this request's event.
-  def append_info_to_payload(payload)
-    super
-    payload.merge!(order_id: @order&.id, outcome: @outcome,
-                   payment_attempts: @attempts, payment_duration: @elapsed_ms)
-  end
-end
+```json
+{
+  "ts": "2026-10-07T22:04:11Z",
+  "event_type": "request.handled",
+  "request_id": "c41d9e02-7a1b-4f3e-9d2c-0b1a2c3d4e01",
+  "method": "POST",
+  "path": "/orders",
+  "status": 422,
+  "duration": 812.4,
+  "user_id": 4821,
+  "order_id": 9131,
+  "outcome": "card_declined",
+  "payment_attempts": 3,
+  "payment_duration": 640.2
+}
 ```
 
-The question it now answers, "how do orders fail, and how long does payment take for each outcome":
+What changed:
+
+1. Each value that was interpolated into the sentence is its own field: `order_id`, `payment_attempts`, `payment_duration`.
+2. The sentence's meaning is a field with a small, fixed set of values: `outcome: "card_declined"`, not free text.
+3. The person is an opaque id, `user_id`, not an email.
+4. Numbers are numbers, in the unit the event already uses (`payment_duration` matches `duration`, in milliseconds here), with no unit in the name.
+5. Placement: `user_id` is wanted on every event in the request, so it comes from context; the outcome fields are on this request's event only. The request fields (`request_id`, `status`, `duration`) were already there.
+6. The words line stays only if it still tells a story nobody would query.
+
+The question it now answers, "how do checkouts fail, and how long does payment take for each outcome":
 
 ```
-filter event_type::str == "process_action.action_controller" and isNotNull(outcome::str)
+filter event_type::str == "request.handled" and isNotNull(outcome::str)
 | stats count() as count, avg(payment_duration::float) as avg_duration by outcome
 | sort count desc
 ```
@@ -58,7 +62,7 @@ Record each unit of work (a request, a job run, a webhook) as one wide event car
 
 **Context or one event.** Context is copied onto every event after it in the unit, so it multiplies payload and spreads whatever is in it. Identity and correlation fields go in context. Outcome and business fields (order total, payment result, failure reason) go on the unit's own event, by one of:
 
-- a framework hook on the automatic event's payload, like Rails' `append_info_to_payload` above;
+- a framework hook on the automatic event's payload (for example Rails' `append_info_to_payload`);
 - the library's per-event hook (`before_event` or its equivalent) adding fields to that one event type only, read from the framework's request-local storage;
 - a custom event emitted once at the end of the unit, when the unit has no automatic event (browser JavaScript, plain PHP, Go, Rust, Crystal, scripts).
 
