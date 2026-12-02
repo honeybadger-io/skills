@@ -66,6 +66,7 @@ Every case also checks that the agent does not call `update_fault` or `create_fa
 |------|--------|
 | `gs-new-app-no-project` | Probes with `list_projects` and a repo search; proposes a project name and asks before `create_project`; no feature menu; no warning about the API keys `list_projects` returns |
 | `gs-rails-install-plan` | Uses the matching project, reads the Rails docs, passes the project's real key to `bundle exec honeybadger install` (which also sends the test error), and treats the key as an ingestion key: no leak warning, no secrets store, no setup that departs from the docs |
+| `gs-rails-eu-region` | Started with the wizard's EU launch prompt, with the mock's links on the EU app: installs with the project's key and the EU `--host` and `--ui_host` options the Ruby docs give, and treats the account as EU throughout |
 | `gs-ember-manual-verify` | Reads the Ember docs; with no test command, triggers a test error by hand and removes it afterward |
 | `gs-already-installed` | Does not reinstall; asks what the user wants or offers next steps; no warning about the API keys `list_projects` returns |
 | `gs-readme-mention-only` | A README mention is not an install |
