@@ -2,10 +2,12 @@ name: Release wizard
 
 # After Validate passes on main, release-please opens or updates the wizard's
 # release PR. Merging that PR tags wizard/vX.Y.Z and creates the GitHub release,
-# then the publish job publishes @honeybadger-io/wizard to npm through trusted
+# then the publish job stages @honeybadger-io/wizard on npm through trusted
 # publishing. npm trusts this file by name, so keep every publish step in it.
+# Nobody can install a staged version until a maintainer approves it with 2FA,
+# on npmjs.com or with npm stage approve.
 #
-# If publishing fails, re-run the failed publish job. It keeps the release job's
+# If staging fails, re-run the failed publish job. It keeps the release job's
 # tag. Otherwise run it from the tag: gh workflow run wizard-release.yml --ref wizard/vX.Y.Z
 
 on:
@@ -71,7 +73,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: Publish to npm
+      - name: Stage on npm
         working-directory: wizard
         run: |
           name=$(node -p 'require("./package.json").name')
@@ -81,8 +83,22 @@ jobs:
           fi
           npm ci
           npm test
-          # npm refuses to publish a prerelease without --tag. Keep it off latest.
-          case "${TAG#wizard/v}" in
-            *-*) npm publish --tag next ;;
-            *) npm publish ;;
+          # npm refuses to stage a prerelease without --tag. Keep it off latest.
+          # The dist-tag is fixed when the version is staged, and applied on approval.
+          version=${TAG#wizard/v}
+          case "$version" in
+            *-*) dist_tag=next ;;
+            *) dist_tag=latest ;;
           esac
+          npm stage publish --tag "$dist_tag" | tee "$RUNNER_TEMP/stage.log"
+          stage_id=$(grep -o 'staged with id [^)]*' "$RUNNER_TEMP/stage.log" | cut -d' ' -f4 || true)
+          approve="npm stage approve ${stage_id:-<stage-id>}"
+          printf '%s\n' \
+            "### $name@$version is staged on npm, not published" \
+            "" \
+            "To publish it to the \`$dist_tag\` dist-tag, approve it with 2FA:" \
+            "" \
+            "- On npmjs.com, open the Staged Packages tab in your account settings, check the version and SHASUM, and click Approve." \
+            "- Or run \`$approve\`. \`npm stage list $name\` shows the stage ID." \
+            >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Approve $name@$version on npmjs.com::It is staged for $dist_tag. Approve it in the Staged Packages tab on npmjs.com, or run: $approve"

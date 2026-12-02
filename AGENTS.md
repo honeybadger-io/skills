@@ -54,8 +54,11 @@ To see what the directory gets, run `python3 scripts/build_claude_directory.py <
 release-please releases `@honeybadger-io/wizard`, from `release-please-config.json` and `.release-please-manifest.json`. Don't bump `wizard/package.json` or edit `wizard/CHANGELOG.md` by hand.
 
 1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat`, `fix` or `perf` commit that touches `wizard/` makes release-please open or update a release PR. Other commit types don't.
-2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and publishes to npm through trusted publishing. There is no npm token.
-3. If the publish job fails, re-run that job. Otherwise run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`.
+2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and stages the version on npm with `npm stage publish`, through trusted publishing. There is no npm token.
+3. Approve the staged version, with 2FA. Until then nobody can install it. Use the Staged Packages tab in your npmjs.com account settings, or run `npm stage approve <stage-id>`. The publish job's summary gives the stage ID. Approval publishes the version to the dist-tag it was staged with. Staged versions don't expire, so reject any you don't want with `npm stage reject <stage-id>`.
+4. If the publish job fails before staging, re-run that job. Otherwise run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`. npm refuses to stage a version that is already staged or published.
+
+The trusted publisher on npmjs.com allows only `npm stage publish`. Keep "Allow npm publish" and "Allow npm dist-tag" unchecked, so every release needs a maintainer's approval.
 
 Release candidates and betas (`X.Y.Z-rc.N`, `X.Y.Z-beta.N`) publish to the `next` dist-tag instead of `latest`. While the wizard is below 1.0, `prerelease: true` marks every wizard GitHub release as a pre-release, so none takes "Latest" from the plugin.
 
