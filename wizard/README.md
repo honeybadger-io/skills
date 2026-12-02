@@ -104,6 +104,7 @@ Pick **This project only**, or pass `--scope project`, and the wizard writes the
 Things to know:
 
 - **Commit the files yourself.** The wizard lists the files it wrote, but it doesn't commit or stage them. Commit them to share the setup with your team.
+- **Don't commit `.amp/settings.json.amp-write-meta`.** Amp keeps it for your machine only. Add it to `.gitignore` or `.git/info/exclude`.
 - **Trust the folder when your agent asks.** The first time an agent starts in the repo, it asks you to trust the folder or approve the MCP server. Most agents don't load the Honeybadger setup until you do.
 - **Already have a global setup?** Some agents then load each skill twice. The wizard warns you and prints the command that removes the global copy.
 - **No plugins.** A project setup installs none, and removes none.

@@ -14,7 +14,7 @@ import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import { progress } from "../src/progress.js";
 import {
-  ampHasServer, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
+  ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -69,6 +69,18 @@ test("findBin returns the first bin on PATH", { skip: process.platform === "win3
   chmodSync(join(dir, "cursor-agent"), 0o755);
   assert.equal(findBin(["agent", "cursor-agent"], dir), "cursor-agent");
   assert.equal(findBin(["claude"], dir), undefined);
+});
+
+test("ampWriteMeta finds Amp's sidecar next to the settings a run wrote", () => {
+  const root = tmp();
+  mkdirSync(join(root, ".amp"));
+  writeFileSync(join(root, ".amp", "settings.json"), "{}");
+  const written = [join(root, ".amp", "settings.json"), ".mcp.json"];
+  assert.deepEqual(ampWriteMeta(root, written), []);
+  writeFileSync(join(root, ".amp", "settings.json.amp-write-meta"), '{"version":1}');
+  assert.deepEqual(ampWriteMeta(root, written), [join(".amp", "settings.json.amp-write-meta")]);
+  // Only when the run wrote Amp's settings
+  assert.deepEqual(ampWriteMeta(root, [".mcp.json"]), []);
 });
 
 test("looksLikeProject", () => {
