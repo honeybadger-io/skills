@@ -77,6 +77,8 @@ jobs:
 
       - name: Stage on npm
         working-directory: wizard
+        # An explicit bash shell runs with pipefail, so a failed stage fails the step instead of tee's status.
+        shell: bash
         run: |
           name=$(node -p 'require("./package.json").name')
           if [ "$name" != "@honeybadger-io/wizard" ]; then
