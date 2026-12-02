@@ -97,7 +97,7 @@ export function nextSteps({ agents, project, region, dir, pending, prompt }) {
       `in the ${region.toUpperCase()} region.`,
     "",
     "Next steps:",
-    "- New skills and MCP servers usually load only in a new session. They aren't available in this one yet.",
+    "- New skills and MCP servers usually load only in a new session, so assume this session doesn't have them.",
     "- To set up Honeybadger in this app now, follow https://docs.honeybadger.io/agent-setup.md.",
     `- Or ask the user to start a new session in ${dir ?? "this directory"} and enter: "${prompt}"`,
     "- The first time a session uses the MCP server, the user logs in to Honeybadger in their browser.",

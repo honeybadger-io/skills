@@ -115,7 +115,7 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
 test("nextSteps tells the agent what was installed and what to do next", () => {
   const text = nextSteps({ agents: "Claude Code", project: false, region: "eu", pending: false, prompt: PROMPT });
   assert.equal(text.split("\n")[0], "Honeybadger's skills and MCP server are installed for Claude Code, for all projects, in the EU region.");
-  assert.match(text, /load only in a new session/);
+  assert.match(text, /usually load only in a new session, so assume this session doesn't have them\./);
   assert.match(text, /follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\./);
   assert.ok(text.includes(`start a new session in this directory and enter: "${PROMPT}"`));
   assert.doesNotMatch(text, /weren't done/);
