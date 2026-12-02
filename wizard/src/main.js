@@ -185,7 +185,11 @@ async function wizard(argv) {
   }
 
   const changes = uncommittedChanges();
-  if (changes.length > 0 && !yes) {
+  if (changes === null && !yes) {
+    p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
+    const go = await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
+    if (!go) return stop("Commit or stash any changes, then run the wizard again.");
+  } else if (changes?.length > 0 && !yes) {
     const shown = changes.slice(0, 10).join("\n");
     const more = changes.length > 10 ? `\n...and ${changes.length - 10} more` : "";
     p.log.warn(
@@ -364,11 +368,11 @@ function stop(message = "Setup cancelled.", code = 0) {
   return code;
 }
 
-/** `git status --porcelain` lines, or none outside a git repo or if git takes longer than GIT_TIMEOUT. */
-function uncommittedChanges() {
+/** `git status --porcelain` lines, none outside a git repo, or null if git takes longer than timeout. */
+export function uncommittedChanges(timeout = GIT_TIMEOUT) {
   // --no-optional-locks: otherwise git status can rewrite .git/index
-  const result = spawn.sync("git", ["--no-optional-locks", "status", "--porcelain"], { encoding: "utf8", timeout: GIT_TIMEOUT, killSignal: "SIGKILL" });
-  if (result.status !== 0) return [];
+  const result = spawn.sync("git", ["--no-optional-locks", "status", "--porcelain"], { encoding: "utf8", timeout, killSignal: "SIGKILL" });
+  if (result.status !== 0) return result.error?.code === "ETIMEDOUT" ? null : [];
   return result.stdout.split("\n").filter(Boolean);
 }
 

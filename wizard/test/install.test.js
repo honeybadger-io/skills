@@ -13,6 +13,7 @@ import {
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
+import { uncommittedChanges } from "../src/main.js";
 import { progress } from "../src/progress.js";
 import {
   addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
@@ -793,6 +794,18 @@ test("repoRoot returns undefined when git takes too long, rather than guessing t
     // git answered, but left a process holding its output past the timeout
     writeFileSync(join(bin, "git"), "#!/bin/sh\n(sleep 5) &\necho /the/root\n", { mode: 0o755 });
     assert.equal(repoRoot(tmp(), 500), resolve("/the/root"));
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("uncommittedChanges returns null when git takes too long, rather than reporting a clean tree", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 5\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  try {
+    assert.equal(uncommittedChanges(500), null);
   } finally {
     process.env.PATH = path;
   }
