@@ -66,7 +66,10 @@ the first case that applies.
    to confirming the error the install sent. Run it once and read its whole output; don't
    pipe it through `tail` or `head`, because the line that says the test error was sent
    comes early. If you missed that line, confirm through the MCP instead of running the
-   install again: every run sends another test error.
+   install again: every run sends another test error. Ruby's sends
+   `HoneybadgerTestingException`, and Laravel's sends
+   `Honeybadger\HoneybadgerLaravel\Exceptions\TestException`, so you can search for that
+   class without the output.
 2. **The docs have a separate test command or snippet** (a `test` command, a settings
    checkbox, a snippet that notifies or raises): run it once, exactly as the docs show.
    If the docs offer several independent triggers (WordPress has separate PHP and JS
