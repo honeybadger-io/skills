@@ -41,6 +41,7 @@ library's root page (`/lib/<language>.md`) or https://docs.honeybadger.io/lib/ot
 | Elixir | `mix.exs` | [Elixir](https://docs.honeybadger.io/lib/elixir/integrations/other.md) |
 | Go HTTP server | `go.mod`, and the app serves `net/http` handlers (directly or through a router such as chi or gorilla/mux) | [Go HTTP](https://docs.honeybadger.io/lib/go/integrations/http.md) |
 | Go | `go.mod` (CLIs, workers, anything else) | [Go](https://docs.honeybadger.io/lib/go/integrations/other.md) |
+| Rust | `Cargo.toml` | [Rust](https://docs.honeybadger.io/lib/rust.md) |
 | Java | `pom.xml`, `build.gradle` (non-Android) | [Java](https://docs.honeybadger.io/lib/java.md) |
 | .NET | `*.csproj`, `*.sln` | [.NET](https://docs.honeybadger.io/lib/dotnet.md) |
 | Apple (iOS, macOS, visionOS) | `Package.swift`, `Podfile`, `*.xcodeproj` | [Cocoa](https://docs.honeybadger.io/lib/cocoa.md) |
