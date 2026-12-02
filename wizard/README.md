@@ -10,7 +10,7 @@ The wizard installs the [Honeybadger skills](https://github.com/honeybadger-io/s
 
 Then the wizard offers to start an agent that adds Honeybadger to your app.
 
-It works with Claude Code, Codex, Cursor, OpenCode, Gemini CLI, GitHub Copilot CLI, Amp and Pi.
+It works with Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, Amp and Pi.
 
 Don't have a Honeybadger account? Your agent will help you set one up.
 
@@ -46,7 +46,8 @@ npx @honeybadger-io/wizard --dry-run
 
 ```
 --agent <id>       Agent to set up; repeat for more than one (default: ask)
-                   claude, codex, cursor, opencode, gemini, copilot, amp, pi, other
+                   claude, codex, cursor, opencode, gemini, antigravity,
+                   copilot, amp, pi, other
 --region <us|eu>   Your Honeybadger account's region (default: ask; us with --yes)
 --scope <global|project>
                    Set up for all your projects, or just this one
@@ -82,7 +83,7 @@ Things to know:
 
 - **Amp:** the wizard can't start Amp for you. It prints the prompt to paste into Amp.
 - **Pi:** you log in to Honeybadger separately. The wizard prints the command: `pi mcp login honeybadger`.
-- **Codex, Copilot and Pi with other agents:** set up Cursor, OpenCode, Gemini CLI or Amp as well, and all of them share `~/.agents/skills`. The wizard then removes the Codex, Copilot and Pi plugins, so each skill loads once.
+- **Codex, Copilot and Pi with other agents:** set up Cursor, OpenCode, Gemini CLI, Antigravity CLI or Amp as well, and all of them share `~/.agents/skills`. The wizard then removes the Codex, Copilot and Pi plugins, so each skill loads once.
 - **Codex's config file:** when the wizard adds the server to `~/.codex/config.toml`, add-mcp rewrites the file and drops its comments. The wizard warns you before you confirm if the file has any.
 
 ## Project setup
@@ -98,6 +99,7 @@ Pick **This project only**, or pass `--scope project`, and the wizard writes the
 | Cursor             | `.agents/skills`                                                                | `.cursor/mcp.json`                                            |
 | OpenCode           | `.agents/skills`                                                                | `opencode.jsonc`, or the repo's existing OpenCode config      |
 | Gemini CLI         | `.agents/skills`                                                                | `.gemini/settings.json`                                       |
+| Antigravity CLI    | `.agents/skills`                                                                | `.agents/mcp_config.json`                                     |
 | Amp                | `.agents/skills`                                                                | `amp mcp add --workspace` (`.amp/settings.json`)              |
 | Other agent        | `.agents/skills`                                                                | Printed, as in the global setup                               |
 

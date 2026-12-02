@@ -37,6 +37,9 @@ import {
 } from "./install.js";
 
 const IDS = AGENTS.map((agent) => agent.id).join(", ");
+// Wrapped to fit 80 columns under the --agent option
+const WRAPPED_IDS = IDS.replace(/(.{1,60})(, |$)/g, (_, line, sep) => `${line}${sep.trim()}\n`)
+  .trimEnd().replaceAll("\n", `\n${" ".repeat(21)}`);
 
 const HELP = `Set up Honeybadger with your coding agent.
 
@@ -47,7 +50,7 @@ Usage: npx @honeybadger-io/wizard [options]
 
 Options:
   --agent <id>       Agent to set up; repeat for more than one (default: ask)
-                     ${IDS}
+                     ${WRAPPED_IDS}
   --region <us|eu>   Your Honeybadger account's region (default: ask; us with --yes)
   --scope <global|project>
                      Set up for all your projects, or just this one
@@ -449,7 +452,13 @@ function describe(step) {
     return step.ignoreFailure ? `${cmd}  (if present)` : cmd;
   }
   if (step.remove) return `  add-mcp: remove ${step.name} from ${step.mcp.join(", ")}`;
-  return `  add-mcp: ${step.name} = ${step.url} for ${step.mcp.join(", ")}`;
+  // The wizard writes Antigravity's project config itself; add-mcp writes the rest.
+  const own = step.local ? step.mcp.filter((agent) => agent === "antigravity") : [];
+  const rest = step.mcp.filter((agent) => !own.includes(agent));
+  return [
+    ...(rest.length > 0 ? [`  add-mcp: ${step.name} = ${step.url} for ${rest.join(", ")}`] : []),
+    ...(own.length > 0 ? [`  .agents/mcp_config.json: ${step.name} = ${step.url} for antigravity`] : []),
+  ].join("\n");
 }
 
 const quote = (arg) => shellQuote(arg);

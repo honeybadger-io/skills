@@ -7,6 +7,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
+import { parse as parseJsonc } from "jsonc-parser";
 import {
   AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, repoSource, usesSharedFolder,
 } from "../src/agents.js";
@@ -14,7 +15,7 @@ import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import { progress } from "../src/progress.js";
 import {
-  ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
+  addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -141,7 +142,7 @@ test("other agents get the skills in one skills CLI run, and one MCP step", () =
   assert.equal(installs.length, 1);
   assert.deepEqual(installs[0].cmd, [
     "npx", "-y", SKILLS_CLI, "add", REPO, "--global",
-    "--agent", "codex", "cursor", "opencode", "gemini-cli", "github-copilot", "amp", "pi", "universal",
+    "--agent", "codex", "cursor", "opencode", "gemini-cli", "antigravity-cli", "github-copilot", "amp", "pi", "universal",
     "--skill", "*", "--yes",
   ]);
   assert.equal(installs[0].env.DISABLE_TELEMETRY, "1");
@@ -570,6 +571,90 @@ test("project scope writes each agent's MCP config locally", () => {
   assert.equal(project(on("cursor"), "eu").find((s) => s.mcp).url, MCP_URLS.eu);
 });
 
+test("Antigravity CLI gets the skills in ~/.agents/skills and the MCP server in its global config", () => {
+  for (const region of ["us", "eu"]) {
+    const steps = plan(on("antigravity"), region, { env: {} });
+    assert.deepEqual(skillsInstall(steps)[0].cmd, [
+      "npx", "-y", SKILLS_CLI, "add", REPO, "--global", "--agent", "antigravity-cli", "--skill", "*", "--yes",
+    ]);
+    assert.deepEqual(mcpSteps(steps), [{ mcp: ["antigravity"], name: "honeybadger", url: MCP_URLS[region], remove: undefined }]);
+  }
+  assert.deepEqual(findAgent("antigravity").launch("hi"), ["-i", "hi"]);
+});
+
+test("project scope gives Antigravity CLI .agents/skills and .agents/mcp_config.json", () => {
+  const steps = project(on("antigravity", "cursor"), "eu");
+  assert.deepEqual(skillsInstall(steps)[0].cmd.slice(5), ["--agent", "antigravity-cli", "cursor", "--skill", "*", "--yes"]);
+  const mcp = steps.filter((s) => s.mcp);
+  assert.deepEqual(mcp.map(({ mcp, local, url }) => ({ mcp, local, url })), [{ mcp: ["antigravity", "cursor"], local: true, url: MCP_URLS.eu }]);
+});
+
+test("addMcpServer writes Antigravity's project config, keeping its other servers and comments", () => {
+  const home = tmp();
+  const dir = tmp();
+  const file = join(dir, ".agents", "mcp_config.json");
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const run = (url) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    console.log(JSON.stringify(addMcpServer(["antigravity"], "honeybadger", ${JSON.stringify(url)}, { local: true, cwd: ${JSON.stringify(dir)} })));
+  `], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
+
+  // A new file
+  assert.deepEqual(JSON.parse(run(MCP_URLS.eu)), [file]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mcpServers: { honeybadger: { serverUrl: MCP_URLS.eu } } });
+
+  // An existing file with comments and a trailing comma, which Antigravity accepts
+  writeFileSync(file, `{\n  // team servers\n  "mcpServers": {\n    "other": { "command": "x" },\n    "honeybadger": { "serverUrl": "${MCP_URLS.eu}" },\n  },\n}\n`);
+  run(MCP_URLS.us);
+  const text = readFileSync(file, "utf8");
+  assert.match(text, /\/\/ team servers/);
+  assert.match(text, /"other": \{ "command": "x" \}/);
+  assert.match(text, new RegExp(`"serverUrl": "${MCP_URLS.us}"`));
+  assert.doesNotMatch(text, /eu-mcp/);
+  // Nothing global: add-mcp's Antigravity config is in the home directory
+  assert.ok(!existsSync(join(home, ".gemini")));
+});
+
+test("addMcpServer refuses an Antigravity project config it can't read, and leaves it alone", () => {
+  const dir = tmp();
+  const file = join(dir, ".agents", "mcp_config.json");
+  mkdirSync(join(dir, ".agents"));
+  for (const content of ["{ not json", "[]", `{ "mcpServers": [] }`]) {
+    writeFileSync(file, content);
+    assert.throws(() => addMcpServer(["antigravity"], "honeybadger", MCP_URLS.us, { local: true, cwd: dir }), /Couldn't update .*mcp_config\.json/);
+    assert.equal(readFileSync(file, "utf8"), content);
+  }
+});
+
+test("addMcpServer adds to any Antigravity project config Antigravity reads", () => {
+  const dir = tmp();
+  const file = join(dir, ".agents", "mcp_config.json");
+  mkdirSync(join(dir, ".agents"));
+  const add = () => addMcpServer(["antigravity"], "honeybadger", MCP_URLS.us, { local: true, cwd: dir });
+  const servers = (text) => parseJsonc(text.replace(/^﻿/, ""), [], { allowTrailingComma: true }).mcpServers;
+  const cases = [
+    // Empty, whitespace, or only a comment
+    ["", (t) => assert.equal(t, `{\n  "mcpServers": {\n    "honeybadger": {\n      "serverUrl": "${MCP_URLS.us}"\n    }\n  }\n}\n`)],
+    ["  \n", () => {}],
+    ["// servers go here\n", (t) => assert.match(t, /^\/\/ servers go here\n\{/)],
+    // Another server and no honeybadger entry yet
+    [`{\n  "mcpServers": {\n    "other": { "command": "x" }\n  }\n}\n`, (t) => assert.deepEqual(Object.keys(servers(t)), ["other", "honeybadger"])],
+    // Windows line endings, with no final newline, and a byte order mark
+    [`﻿{\r\n  "mcpServers": {}\r\n}`, (t) => {
+      assert.ok(t.startsWith("﻿{"));
+      assert.doesNotMatch(t, /[^\r]\n/);
+      assert.ok(t.endsWith("}\r\n"));
+    }],
+  ];
+  for (const [content, check] of cases) {
+    writeFileSync(file, content);
+    add();
+    const text = readFileSync(file, "utf8");
+    assert.deepEqual(servers(text).honeybadger, { serverUrl: MCP_URLS.us }, JSON.stringify(content));
+    check(text);
+  }
+});
+
 test("project scope never installs or removes plugins", () => {
   const state = {
     plugins: { codex: { installed: true }, copilot: { installed: true }, pi: { installed: true, sources: ["x"] }, claude: { installed: true } },
@@ -696,6 +781,24 @@ test("--scope rejects unknown values", () => {
   }
   assert.equal(result?.status, 1);
   assert.match(result.stderr, /Unknown scope "team"\. Use global or project\./);
+});
+
+test("--help wraps the agent ids to 80 columns, and the unknown agent error lists every id on one line", () => {
+  const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
+  const env = { ...process.env, HOME: tmp() };
+  const help = execFileSync(process.execPath, [wizard, "--help"], { encoding: "utf8", env });
+  const ids = help.split("\n").filter((line) => /\bclaude, |\bother$/.test(line));
+  assert.ok(ids.length >= 2);
+  for (const line of ids) assert.ok(line.length <= 80, line);
+  for (const agent of AGENTS) assert.match(help, new RegExp(`\\b${agent.id}\\b`));
+  let result;
+  try {
+    execFileSync(process.execPath, [wizard, "--agent", "nope"], { encoding: "utf8", stdio: "pipe", env });
+  } catch (err) {
+    result = err;
+  }
+  assert.equal(result?.status, 1);
+  assert.equal(result.stderr.trim(), `Unknown agent "nope". Use one of: ${AGENTS.map((a) => a.id).join(", ")}.`);
 });
 
 test("projectPaths lists written files relative to the root, once each", () => {
