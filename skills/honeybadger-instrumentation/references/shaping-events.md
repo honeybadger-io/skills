@@ -7,7 +7,7 @@ A log is words; an event is data. In Insights both arrive as JSON objects with f
 - A **log** is a line written mid-work, often free text, several per unit of work. Good for "what was happening right before".
 - An **event** is a structured record of a unit of work or an occurrence, with fields meant to be queried. Good for "how many, which ones, who".
 
-Keep the app's existing logs, and route its logger to Insights where the library supports it. When asked to "log" something someone will want to count or filter on, make it a field on an event, not a value interpolated into a string. Free-text lines stay for narrative and debugging detail.
+Keep the app's existing logs. When instrumenting (not for a one-line request), route the app's logger to Insights where the library supports it. When asked to "log" something someone will want to count or filter on, make it a field on an event, not a value interpolated into a string. Free-text lines stay for narrative and debugging detail.
 
 ### Worked example: from a string to an event (Rails)
 
@@ -62,7 +62,7 @@ Record each unit of work (a request, a job run, a webhook) as one wide event car
 
 - a framework hook on the automatic event's payload, like Rails' `append_info_to_payload` above;
 - the library's per-event hook (`before_event` or its equivalent) adding fields to that one event type only, read from the framework's request-local storage;
-- a custom event emitted once at the end of the unit, when the unit has no automatic event (browser JavaScript, plain PHP, Go, Python ASGI/FastAPI, Rust, Crystal, scripts).
+- a custom event emitted once at the end of the unit, when the unit has no automatic event (browser JavaScript, plain PHP, Go, Rust, Crystal, scripts).
 
 Work out which fits from the library's docs and the code. If you can't find a way to target one event, emit a custom end-of-unit event carrying `request_id` and the few request fields the question needs (status, path). Never fall back to context for these fields.
 
@@ -75,8 +75,9 @@ A custom end-of-unit event goes in `ensure`/`finally` so it fires on failure too
 ## Correlation
 
 - `request_id` ties one operation's events together, including the error (`notice` event, internal stream) a failed request raised, so a failed request joins to its fault. Deploys, uptime checks, and check-ins don't carry it; they correlate by time.
-- Check where the library sets it. It may be missing on some paths (custom events in Laravel; Python ASGI/FastAPI; Next.js outside `request.handled`). Add it where missing, under the library's spelling.
+- Check where the library sets it. It may be missing on some paths (custom events in Laravel; Python ASGI/FastAPI, whose `asgi.request` event has none; Next.js outside `request.handled`). Add it where missing, under the library's spelling (`requestId` in the PHP library and Laravel).
 - Carry it across boundaries: a job enqueued from a request gets the request's `request_id` (pass it with the job and set it in context when the job runs); a downstream service gets it in a header. Work with no originating request (a scheduled job, a script) gets its own.
+- Errors may not pick up an id you set through event context: the libraries take an error's `request_id` from their own request tracking. In a job, also put the id in the error context (Ruby `Honeybadger.context`), so a job's error can still be traced to its request, and say that this join goes through the error's context rather than its `request_id`.
 - Libraries that sample keep or drop a request's events together by hashing `request_id`; events without one are sampled on their own.
 - Pair it with user, account, or tenant ids to answer "who was affected".
 
@@ -91,6 +92,6 @@ A custom end-of-unit event goes in `ensure`/`finally` so it fires on failure too
 
 - A field keeps one type everywhere. BadgerQL stores each type separately, so a field sent as a number in one place and a string in another splits in two.
 - Field names don't carry units. Keep each field's unit the same everywhere it appears: numbers in the unit the library's own events use for that field, or Honeybadger's unit strings (`"23ms"`, `"5KB"`), which ingestion converts to microseconds and bytes. Don't mix the two on one field: a `"23ms"` string on a Rails `duration` (milliseconds) lands as 23000. Any string shaped like `<number><unit>` is converted, so watch for strings like a version `"10s"`.
-- Name `event_type`s in the style of the library's automatic events (dotted, snake_case), for example `order.payment_failed`.
+- Name `event_type`s in the style of the library's automatic events (dotted, snake_case), for example `inventory.sync_finished`.
 - No fields of unbounded size (SQL text, serialized objects, lists, request bodies): truncate or summarize them.
 - Ingestion: a string `message` that holds a JSON object is expanded into top-level fields; a plain-text `message` stays a string. Events from log shippers arrive without an `event_type` unless the shipper adds one.
