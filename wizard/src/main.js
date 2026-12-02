@@ -440,9 +440,17 @@ async function findPlugin(id) {
   return (stdout !== undefined && parse(stdout)) || { installed: null };
 }
 
-/** A command's stdout, or undefined if it fails. */
+// How long a check may take. The agents' CLIs answer in a few seconds, but Codex has been seen to wait on the
+// network for minutes.
+const CHECK_TIMEOUT = 15_000;
+
+/**
+ * A command's stdout, or undefined if it fails. A check that takes longer than CHECK_TIMEOUT gets one more
+ * try: the slow runs seen so far were rare, and a missing answer can send the plan down the wrong path.
+ */
 async function output(bin, args) {
-  const result = await exec(bin, args);
+  let result = await exec(bin, args, { timeout: CHECK_TIMEOUT });
+  if (result.error?.code === "ETIMEDOUT") result = await exec(bin, args, { timeout: CHECK_TIMEOUT });
   return result.status === 0 ? result.stdout : undefined;
 }
 

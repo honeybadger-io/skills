@@ -1014,6 +1014,25 @@ test("exec returns a command's output and status without throwing", async () => 
   assert.equal(missing.error.code, "ENOENT");
 });
 
+test("exec stops a command that runs past its timeout", async () => {
+  const started = Date.now();
+  const result = await exec(process.execPath, ["-e", "console.log('partial'); setTimeout(() => {}, 60000)"], { timeout: 2000 });
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(result.error.code, "ETIMEDOUT");
+  assert.match(result.error.message, /didn't finish in 2 seconds\.$/);
+  assert.equal(result.stdout.trim(), "partial");
+});
+
+test("exec returns when a command exits, though a process it started still holds its output", async () => {
+  // Like Codex, which can leave a process running with the wizard's pipes open
+  const script = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit", detached: true }).unref();
+    console.log("out");`;
+  const started = Date.now();
+  const result = await exec(process.execPath, ["-e", script]);
+  assert.ok(Date.now() - started < 5000);
+  assert.deepEqual([result.status, result.stdout.trim(), result.error], [0, "out", undefined]);
+});
+
 test("runStep runs a command in the step's directory and reports its failure with its output", async () => {
   const dir = tmp();
   const script = "require('fs').writeFileSync('ran', process.env.HB_STEP)";

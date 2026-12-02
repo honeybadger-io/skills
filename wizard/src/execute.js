@@ -8,40 +8,71 @@ export function stopRunning() {
   for (const child of running) child.kill();
 }
 
+/** How long an install step may run before the wizard stops it. */
+export const STEP_TIMEOUT = 5 * 60_000;
+
+// How long to wait for a command's output to end after it exits. A process it left running can hold the
+// output open, and Node waits for that before it reports the command closed.
+const CLOSE_GRACE = 1000;
+
 /**
  * Runs a command and resolves { status, signal, stdout, stderr, error }; it never rejects. Not spawn.sync:
  * that blocks the event loop, so a spinner would never draw while the command runs.
+ *
+ * With timeout (in ms), a command still running then is stopped, and error says so. exec doesn't wait for it
+ * to end: a stuck command can ignore SIGTERM.
  */
-export function exec(bin, args, { env, cwd } = {}) {
+export function exec(bin, args, { env, cwd, timeout } = {}) {
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
     let child;
-    const fail = (error) => {
+    let timer;
+    let grace;
+    const finish = (result) => {
+      clearTimeout(timer);
+      clearTimeout(grace);
       running.delete(child);
-      resolve({ status: null, signal: null, stdout, stderr, error });
+      resolve({ status: null, signal: null, ...result, stdout, stderr });
     };
     try {
       child = spawn(bin, args, { env, cwd, stdio: ["ignore", "pipe", "pipe"] });
     } catch (error) {
-      return fail(error);
+      return finish({ error });
     }
     child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
     running.add(child);
-    child.on("error", fail);
-    child.on("close", (status, signal) => {
-      running.delete(child);
-      resolve({ status, signal, stdout, stderr });
+    child.on("error", (error) => finish({ error }));
+    child.on("exit", (status, signal) => {
+      grace = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish({ status, signal });
+      }, CLOSE_GRACE);
     });
+    child.on("close", (status, signal) => finish({ status, signal }));
+    if (timeout) {
+      timer = setTimeout(() => {
+        child.kill();
+        // A command that ignores SIGTERM would otherwise keep the wizard from exiting
+        child.unref();
+        child.stdout.destroy();
+        child.stderr.destroy();
+        const error = new Error(`\`${[bin, ...args].join(" ")}\` didn't finish in ${seconds(timeout)}.`);
+        finish({ error: Object.assign(error, { code: "ETIMEDOUT" }) });
+      }, timeout);
+    }
   });
 }
+
+const seconds = (ms) => (ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${ms / 1000} seconds`);
 
 /** Runs a step. Returns the paths it wrote, if it says. */
 export async function runStep(step) {
   if (step.cmd) {
     const [bin, ...rest] = step.cmd;
-    const result = await exec(bin, rest, { env: commandEnv(bin, step.env), cwd: step.cwd });
+    const result = await exec(bin, rest, { env: commandEnv(bin, step.env), cwd: step.cwd, timeout: STEP_TIMEOUT });
     if (result.error) throw result.error;
     if (result.status !== 0) {
       const output = (result.stderr || result.stdout || "").trim();
