@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -16,13 +16,27 @@ const names = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
 // Tests may run inside an agent, so the wizard runs without its variables.
 const clean = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([key]) => !AGENT_SIGNS.includes(key)));
 
-/** Runs the wizard without a terminal, in a throwaway home and git repo. */
+/**
+ * A PATH with node and git and no agent CLIs, so a run can't find and change the real setup of an agent installed
+ * here. On Windows, where the tests that install anything are skipped, it's the real PATH.
+ */
+function toolsPath() {
+  if (process.platform === "win32") return process.env.PATH;
+  const dir = tmp();
+  symlinkSync(process.execPath, join(dir, "node"));
+  const git = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
+  if (git) symlinkSync(git, join(dir, "git"));
+  return dir;
+}
+
+/** Runs the wizard without a terminal, in a throwaway home and git repo. path holds stand-in CLIs. */
 function run(args, { env = {}, path } = {}) {
   const home = tmp();
   const cwd = join(home, "app");
   mkdirSync(cwd);
   spawnSync("git", ["init", "-q"], { cwd });
   writeFileSync(join(cwd, "package.json"), "{}");
+  const tools = toolsPath();
   const result = spawnSync(process.execPath, [wizard, ...args], {
     cwd,
     encoding: "utf8",
@@ -30,8 +44,11 @@ function run(args, { env = {}, path } = {}) {
     timeout: 60_000,
     env: {
       ...clean(),
-      HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), XDG_CONFIG_HOME: join(home, ".config"),
-      ...(path ? { PATH: `${path}${delimiter}${process.env.PATH}` } : {}),
+      // Every agent's config in the throwaway home, including those set by their own variables
+      HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), CLAUDE_CONFIG_DIR: join(home, ".claude"),
+      COPILOT_HOME: join(home, ".copilot"), XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share"),
+      XDG_CACHE_HOME: join(home, ".cache"),
+      PATH: path ? `${path}${delimiter}${tools}` : tools,
       ...env,
     },
   });
