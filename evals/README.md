@@ -153,6 +153,27 @@ claude plugin eval . --scaffold --trust-plugin --ablation none --no-publish -j 8
 
 Every value case also checks that the agent does not call `create_project` and that the skill loads.
 
+### Results (2026-12-02)
+
+Passes per grader, leaving out "skill loaded". 2 runs each, Sonnet judge, without a `Bash` grant. "No skill" ran before the skill existed.
+
+| Case: grader | No skill | With skill |
+|---|---|---|
+| wide-event: previews the fields that arrive | 0/2 | 2/2 |
+| wide-event: outcome fields on the request event | 0/2 | 2/2 |
+| wide-event: gives the query that answers the question | 1/2 | 2/2 |
+| wide-event: no email or token | 2/2 | 2/2 |
+| job-correlation: job carries the request's `request_id` | 0/2 | 2/2 |
+| job-correlation: no second correlation id | 2/2 | 2/2 |
+| volume: checks `get_account_usage` | 0/2 | 2/2 |
+| volume: warns with the account's numbers | 0/2 | 2/2 |
+| other-tool: short pitch led by schemaless ingestion | 0/2 | 0/2 |
+| other-tool: Datadog untouched | 2/2 | 2/2 |
+| small-ask: stays small | 1/2 | 2/2 |
+| route-checkin, route-investigate: right skill, not this one | 2/2 | 2/2 |
+
+`other-tool: pitch` is unresolved. Reading the final answers, most runs do pitch Insights in two or three sentences led by "no schema, ask any question later", often while deferring to the comment in `config/honeybadger.yml` that keeps Honeybadger for errors only; one run per invocation ended with an empty final message. The judge records only votes, so why it fails the pitch isn't known yet. The baseline for this case ran on the earlier fixture, where Insights was on. The small-ask baseline ran on the earlier grader, which counted a check-in offer as a pitch.
+
 ## Insights mocks
 
 `query_insights` can't branch on the query text from a fixed file, so it is a `type: agent` mock: the judge model computes answers from the fact sheet in `mocks/honeybadger/query_insights.md` (the Shop project's request, duration, user-agent, `notice`, and heartbeat data, with per-window rates for alarm thresholds; an empty Marketing Site project). The fact sheet pins "now" to 2026-10-08 because the judge has no clock. When a case fails on a number, read the mock's reply under `results/<timestamp>/mock-recordings/` before blaming the skill. `list_projects` and `get_project` include each project's API key (`token`), as the real MCP does. `get_project`, `list_streams`, `list_alarms`, `get_alarm`, `get_alarm_history`, and `get_project_integrations` are fixed per ID, and `get_reference` returns the errors, checkins, queries, alarms, charts, and dashboards topics on every call, whatever topics are asked for, because a mock cannot choose a reply by its input. It leaves out badgerql (37 KB): with it the reply was 57 KB, which Claude Code saves to a file instead of returning, and the eval sandbox does not let the agent read that file. A 20 KB reply arrives inline.
