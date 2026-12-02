@@ -7,7 +7,7 @@ A log is words; an event is data. In Insights both arrive as JSON objects with f
 - A **log** is a line written mid-work, often free text, several per unit of work. Good for "what was happening right before".
 - An **event** is a structured record of a unit of work or an occurrence, with fields meant to be queried. Good for "how many, which ones, who".
 
-Keep the app's existing logs. When instrumenting (not for a one-line request), route the app's logger to Insights where the library supports it. When asked to "log" something someone will want to count or filter on, make it a field on an event, not a value interpolated into a string. Free-text lines stay for narrative and debugging detail.
+Keep the app's existing logs, and don't reroute the app's logger to Insights unless the user asks: it sends every existing log line (in browser JavaScript, every visitor's console calls), usually more volume than the question needs. Some libraries suggest a separate logger for Insights instead (Go); follow the library's docs. When asked to "log" something someone will want to count or filter on, make it a field on an event, not a value interpolated into a string. Free-text lines stay for narrative and debugging detail.
 
 ### Worked example: from a string to an event (Rails)
 

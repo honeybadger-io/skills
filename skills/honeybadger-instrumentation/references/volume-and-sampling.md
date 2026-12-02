@@ -20,7 +20,7 @@ Watch for volume nobody asked for:
 
 When the estimate is still too high, first cut waste: plugins the user doesn't need, unbounded fields, context copied onto every SQL event. Sample only what's still too big after that.
 
-- Sample high-volume, routine events: successful requests to a busy endpoint, health checks. Never the rare or important ones: failures, payments, the events the user's question is about. Keep those at 100% with the per-event override where the library has one (`_hb.sample_rate` in Ruby and Python, `_hb.sampleRate` in JavaScript).
+- Sample high-volume, routine events: successful requests to a busy endpoint, health checks. Never the rare or important ones: failures, payments, the events the user's question is about. Keep those at 100% with the per-event override where the library has one (Ruby: `_hb: { sample_rate: 100 }` with symbol keys; Python: `_hb={"sample_rate": 100}`; JavaScript: `_hb: { sampleRate: 100 }`).
 - Sample by request, not by event: the library's sample rate hashes `request_id` (`requestId` in PHP), so a request's events are kept or dropped together and its trail stays whole.
 - A per-event override keeps that one event, not the rest of its request: a failed request's own event survives, but its SQL and HTTP events were sampled with the request before the failure was known. If the user needs complete trails for failed requests, say that sampling can't give that.
 - Counts and sums from sampled events are low by the sample rate, so queries, dashboards, and alarm thresholds built on them need scaling. Before sampling an event type, check `list_alarms` and `list_dashboards` for queries on it and name them: an `eq 0` alarm on a sampled job event can fire falsely, and existing thresholds were set on unsampled counts.
