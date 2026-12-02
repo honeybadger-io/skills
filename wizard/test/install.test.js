@@ -11,6 +11,7 @@ import { parse as parseJsonc } from "jsonc-parser";
 import {
   AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, prompt, repoSource, usesSharedFolder,
 } from "../src/agents.js";
+import { AGENT_SIGNS } from "../src/agent-run.js";
 import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import { uncommittedChanges } from "../src/main.js";
@@ -984,7 +985,7 @@ test("project scope refuses a project root that is the home directory", () => {
   const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
   let result;
   try {
-    execFileSync(process.execPath, [wizard, "--scope", "project", "--agent", "codex", "--yes", "--dry-run"],
+    execFileSync(process.execPath, [wizard, "--scope", "project", "--agent", "codex", "--region", "us", "--yes", "--dry-run"],
       { cwd: join(home, "app"), encoding: "utf8", stdio: "pipe", env: { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex") } });
   } catch (err) {
     result = err;
@@ -1180,15 +1181,18 @@ test("runStep runs a command in the step's directory and reports its failure wit
 
 // The whole wizard, with no agent CLIs on PATH
 
+const withoutAgent = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !AGENT_SIGNS.includes(key)));
+
 const wizard = (args, { home = tmp(), cwd = tmp() } = {}) => {
   const bin = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
   // PATH keeps git and node's directory out, so no agent's CLI is found
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), PATH: tmp(), CI: "1" };
+  // Without the variables an agent running the tests sets, so the wizard doesn't take this run for an agent's
+  const env = { ...withoutAgent(process.env), HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), PATH: tmp(), CI: "1" };
   return execFileSync(process.execPath, [bin, ...args], { cwd, encoding: "utf8", stdio: "pipe", env });
 };
 
 test("the wizard doesn't say Honeybadger is installed when steps are left for the user", () => {
-  const out = wizard(["--yes", "--agent", "claude", "--no-launch"]);
+  const out = wizard(["--yes", "--region", "us", "--agent", "claude", "--no-launch"]);
   assert.match(out, /claude plugin install/);
   assert.match(out, /Almost done\. Finish the steps above, then start your agent\./);
   assert.doesNotMatch(out, /Honeybadger is installed/);

@@ -48,7 +48,8 @@ npx @honeybadger-io/wizard --dry-run
 --agent <id>       Agent to set up; repeat for more than one (default: ask)
                    claude, codex, cursor, opencode, gemini, antigravity,
                    copilot, amp, pi, other
---region <us|eu>   Your Honeybadger account's region (default: ask; us with --yes)
+--region <us|eu>   Your Honeybadger account's region (default: ask; required
+                   with --yes or without a terminal)
 --scope <global|project>
                    Set up for all your projects, or just this one
                    (default: ask; global with --yes)
@@ -61,10 +62,18 @@ npx @honeybadger-io/wizard --dry-run
 -h, --help         Show this help
 ```
 
-In a script or CI, pass `--yes` to skip every question. The wizard then assumes US, so add `--region eu` for an EU account. In CI (when `CI` is set) or with no terminal, it installs everything but doesn't start an agent, which would hang the job.
+In a script or CI, pass `--yes` and `--region` to skip every question. The wizard needs `--region` whenever it can't ask, because a wrong region is hard to notice. In CI (when `CI` is set) or with no terminal, it installs everything but doesn't start an agent, which would hang the job.
 
 ```
 npx @honeybadger-io/wizard --yes --agent claude --region eu --no-launch
+```
+
+### When a coding agent runs it
+
+A coding agent can run the wizard to install the skills and MCP server for its later sessions. The wizard knows an agent started it from the variables agents set in the commands they run, such as `CLAUDECODE` for Claude Code. Then it asks nothing and never starts another agent. It needs `--agent`, `--region`, `--scope` and `--yes`, and if any are missing it lists them and exits with code 2, so the agent can ask the user. At the end it tells the agent what to do next. New skills and MCP servers usually load only in a new session.
+
+```
+npx @honeybadger-io/wizard --agent claude --region eu --scope global --yes
 ```
 
 ## What it installs
@@ -126,7 +135,7 @@ To switch regions, run the wizard again with the same scope and pick the other r
 ## Troubleshooting
 
 - **"The Honeybadger wizard needs Node 22.20 or later":** upgrade Node and run it again.
-- **"No terminal to ask in":** you ran the wizard somewhere it can't ask questions, such as a script. Pass `--yes`, plus `--region eu` for an EU account.
+- **"This setup has no terminal", "... started this setup" or "With --yes the wizard doesn't ask questions":** you ran the wizard somewhere it can't ask questions, such as a script, a coding agent, or with `--yes`. Run it again with the flags it lists.
 - **"Almost done. Finish the steps above":** the wizard couldn't do some steps itself, such as installing for an agent whose CLI isn't on your PATH. Run the commands it printed, then start your agent.
 - **Claude Code doesn't show the Honeybadger tools:** restart it. It loads a new MCP server only when it starts.
 - **A step failed:** the wizard prints the command and its output. Fix the cause and run the wizard again.

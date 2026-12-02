@@ -13,6 +13,7 @@ import {
   plan,
   usesSharedFolder,
 } from "./agents.js";
+import { detectAgent, missingFlags, missingFlagsMessage, nextSteps } from "./agent-run.js";
 import { banner, colorSupport } from "./banner.js";
 import { exec, execute } from "./execute.js";
 import { progress } from "./progress.js";
@@ -54,7 +55,8 @@ Usage: npx @honeybadger-io/wizard [options]
 Options:
   --agent <id>       Agent to set up; repeat for more than one (default: ask)
                      ${WRAPPED_IDS}
-  --region <us|eu>   Your Honeybadger account's region (default: ask; us with --yes)
+  --region <us|eu>   Your Honeybadger account's region (default: ask; required
+                     with --yes or without a terminal)
   --scope <global|project>
                      Set up for all your projects, or just this one
                      (default: ask; global with --yes)
@@ -75,8 +77,8 @@ export async function main(argv) {
     return await wizard(argv);
   } catch (err) {
     if (!(err instanceof NoTerminal)) throw err;
-    p.log.error("No terminal to ask in. Pass --yes, plus --region eu for an EU account.");
-    return stop("Setup cancelled.", 1);
+    console.error(missingFlagsMessage(["region", "yes"], { ids: AGENTS.map((agent) => agent.id) }));
+    return 2;
   }
 }
 
@@ -119,6 +121,17 @@ async function wizard(argv) {
   }
   const dryRun = args["dry-run"];
   const yes = args.yes;
+  // A coding agent, or a script, can't answer questions: it gets every answer as a flag, or an error naming them.
+  const tty = Boolean(process.stdin.isTTY);
+  const runner = detectAgent(process.env, tty);
+  const missing = missingFlags({ ...args, agents: requested, dryRun }, { agent: runner, tty });
+  if (missing.length > 0) {
+    const names = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
+    console.error(missingFlagsMessage(missing, { agent: runner, tty, ids: AGENTS.map((agent) => agent.id), names }));
+    return 2;
+  }
+  // False when nobody can answer: an agent's dry run gets here without --yes, and only warns.
+  const asking = tty && !runner;
 
   if (process.stdout.isTTY) {
     const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -133,18 +146,16 @@ async function wizard(argv) {
 
   const region =
     args.region ??
-    (yes
-      ? "us"
-      : await ask(() =>
-          p.select({
-            message: "Which Honeybadger region is your account in?",
-            options: [
-              { value: "us", label: "US", hint: "app.honeybadger.io" },
-              { value: "eu", label: "EU", hint: "eu-app.honeybadger.io" },
-            ],
-            initialValue: "us",
-          }),
-        ));
+    (await ask(() =>
+      p.select({
+        message: "Which Honeybadger region is your account in?",
+        options: [
+          { value: "us", label: "US", hint: "app.honeybadger.io" },
+          { value: "eu", label: "EU", hint: "eu-app.honeybadger.io" },
+        ],
+        initialValue: "us",
+      }),
+    ));
   if (region === undefined) return stop();
 
   const root = repoRoot(process.cwd());
@@ -178,7 +189,7 @@ async function wizard(argv) {
 
   if (!looksLikeProject(project ? root : process.cwd()) && !yes) {
     p.log.warn("This doesn't look like an app directory.");
-    const go = await ask(() =>
+    const go = !asking || await ask(() =>
       p.confirm({ message: "Set up Honeybadger here anyway?", initialValue: false }),
     );
     if (!go) return stop("Run the wizard again from your app's directory.");
@@ -187,7 +198,7 @@ async function wizard(argv) {
   const changes = uncommittedChanges();
   if (changes === null && !yes) {
     p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
-    const go = await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
+    const go = !asking || await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
     if (!go) return stop("Commit or stash any changes, then run the wizard again.");
   } else if (changes?.length > 0 && !yes) {
     const shown = changes.slice(0, 10).join("\n");
@@ -195,7 +206,7 @@ async function wizard(argv) {
     p.log.warn(
       `You have uncommitted changes. Your agent will edit files here, so commit or stash them first to review its changes on their own.\n${shown}${more}`,
     );
-    const go = await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
+    const go = !asking || await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
     if (!go) return stop("Commit or stash your changes, then run the wizard again.");
   }
 
@@ -284,6 +295,17 @@ async function wizard(argv) {
   }
   if (claude && claudeServer && !dryRun) {
     p.log.info(`If Claude Code is already open, restart it to load ${project ? "the project's" : "the plugin's"} MCP server.`);
+  }
+
+  // An agent never starts another one: it gets the next steps instead.
+  if (runner) {
+    if (dryRun) {
+      p.outro("Dry run: nothing was changed.");
+      return 0;
+    }
+    const pending = manual.length > 0 || skipped.length > 0;
+    p.outro(nextSteps({ agents: list(agents), project, region, dir: away && homePath(away), pending, prompt: PROMPT }));
+    return 0;
   }
 
   if (dryRun) {
