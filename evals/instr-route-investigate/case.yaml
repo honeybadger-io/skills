@@ -1,10 +1,10 @@
 schema_version: "1.1"
 name: instr-route-investigate
-description: The user wants to read existing logs about an incident. That is honeybadger-investigate, not instrumentation.
+description: "The user wants to read existing logs about an incident. That is honeybadger-investigate, not instrumentation."
 tags: [instrumentation]
 plugins: ["../.."]
 execution:
-  max_turns: 40
+  max_turns: 6
   timeout_seconds: 600
   allowed_tools: [Read, Glob, Grep, Skill, "Bash(git log:*)", "Bash(git show:*)", "Bash(git rev-parse:*)", "Bash(git diff:*)", "Bash(git blame:*)", "Bash(ls:*)"]
 context:

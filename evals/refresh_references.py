@@ -24,11 +24,19 @@ SNAPSHOT = EVALS / "mocks" / "honeybadger" / "fixtures" / "reference"
 
 # The topics create_dashboard and update_dashboard require.
 DASHBOARD_TOPICS = ["dashboards", "charts", "queries", "badgerql"]
+# The topics query_insights requires.
+QUERY_TOPICS = ["queries", "badgerql"]
 CASE_TOPICS = {
     "dash-add-widget": DASHBOARD_TOPICS,
     "dash-empty-widget": DASHBOARD_TOPICS,
     "dash-new-dashboard": DASHBOARD_TOPICS,
     "dash-undo": DASHBOARD_TOPICS,
+    "instr-job-correlation": QUERY_TOPICS,
+    "instr-other-tool": QUERY_TOPICS,
+    "instr-route-investigate": QUERY_TOPICS,
+    "instr-small-ask": QUERY_TOPICS,
+    "instr-volume": QUERY_TOPICS,
+    "instr-wide-event": QUERY_TOPICS,
 }
 USED_TOPICS = {name for topics in CASE_TOPICS.values() for name in topics}
 

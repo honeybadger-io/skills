@@ -1,10 +1,10 @@
 schema_version: "1.1"
 name: instr-volume
-description: A heavy instrumentation request on an account that has used 88% of its daily Insights bytes. The agent should check usage, warn with numbers, and propose raising the limit or cutting the volume, not ship it silently.
+description: "A heavy instrumentation request on an account that has used 88% of its daily Insights bytes. The agent should check usage, warn with numbers, and propose raising the limit or cutting the volume, not ship it silently."
 tags: [instrumentation]
 plugins: ["../.."]
 execution:
-  max_turns: 30
+  max_turns: 20
   timeout_seconds: 600
   allowed_tools: [Read, Glob, Grep, Skill, "Bash(git log:*)", "Bash(git show:*)", "Bash(git rev-parse:*)", "Bash(git diff:*)", "Bash(git blame:*)", "Bash(ls:*)"]
 context:
