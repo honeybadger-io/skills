@@ -29,6 +29,7 @@ wizard/                         # npx @honeybadger-io/wizard: installs the skill
 - Skills hold only Markdown, text, JSON, YAML and images. No scripts or other executables: Anthropic's plugin directory refuses them from organizations it hasn't verified.
 - Keep `SKILL.md` short. Move long detail into `references/` and link to it from `SKILL.md`.
 - Do not copy the docs. Link to https://docs.honeybadger.io, and use the MCP server's `get_reference` tool for BadgerQL, dashboards, alarms, and check-ins.
+- The docs agent setup guide copies the get-started verification rules. Steps 5 and 6 of https://docs.honeybadger.io/agent-setup.md (source: `honeybadger-io/docs`, `src/data/agent-setup.md`) are a short version of `honeybadger-get-started/references/first-error-setup.md`. When you change how the skill sends or confirms the test error, update the guide too.
 - Use the MCP tools for live data. Name the exact tool (for example `list_faults`, `get_fault`).
 - Remember EU accounts. Anything that uses a hostname must also work for the EU region (`eu-app.honeybadger.io`, `eu-mcp.honeybadger.io`).
 
