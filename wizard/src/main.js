@@ -336,7 +336,7 @@ function showWritten(root, written) {
   if (written.length === 0) return;
   p.note(`${projectPaths(root, written).join("\n")}\n\nCommit these files if you want to share this setup with your team.`, "Files written");
   for (const path of ampWriteMeta(root, written)) {
-    p.log.warn(`Amp also wrote ${path}, its own record of the change. Don't commit it: it's for this machine only. To keep git from listing it, add it to .gitignore or .git/info/exclude.`);
+    p.log.warn(`Amp also wrote ${path}, its own record of the change. Don't commit it: it's for this machine only. To keep git from listing it, add it to .gitignore.`);
   }
 }
 
