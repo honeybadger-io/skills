@@ -370,8 +370,8 @@ EOF
 }
 
 # Add Datadog to the shop app (call after add_shop_checkout): tracing, and
-# JSON request logs that the Datadog agent ships. The instr-other-tool case
-# uses it.
+# JSON request logs that the Datadog agent ships. Honeybadger stays for
+# errors only (Insights turned off). The instr-other-tool case uses it.
 add_shop_datadog() {
   mkdir -p config/initializers config/environments
   cat >> Gemfile <<'EOF'
@@ -386,6 +386,13 @@ Datadog.configure do |c|
   c.tracing.instrument :sidekiq
   c.tracing.instrument :faraday
 end
+EOF
+  cat > config/honeybadger.yml <<'EOF'
+---
+# The API key comes from the environment. Honeybadger is for errors only;
+# logs and traces go to Datadog.
+insights:
+  enabled: false
 EOF
   cat > config/environments/production.rb <<'EOF'
 Rails.application.configure do
