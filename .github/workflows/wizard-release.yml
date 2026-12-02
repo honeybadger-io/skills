@@ -1,45 +1,72 @@
 name: Release wizard
 
 # After Validate passes on main, release-please opens or updates the wizard's
-# release PR. Merging that PR tags wizard/vX.Y.Z, creates the GitHub release, and
-# publishes @honeybadger-io/wizard to npm through trusted publishing. npm trusts
-# this file by name, so keep every publish step in it.
+# release PR. Merging that PR tags wizard/vX.Y.Z and creates the GitHub release,
+# then the publish job publishes @honeybadger-io/wizard to npm through trusted
+# publishing. npm trusts this file by name, so keep every publish step in it.
+#
+# If publishing fails, re-run the failed publish job. It keeps the release job's
+# tag. For a tag whose run can't be re-run, start this workflow by hand with the tag.
 
 on:
   workflow_run:
     workflows: [Validate]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing wizard/vX.Y.Z tag to publish to npm
+        required: true
 
 concurrency: wizard-release
 
 permissions:
-  contents: write
-  pull-requests: write
-  id-token: write # npm trusted publishing
+  contents: read
 
 jobs:
   release:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs['wizard--release_created'] }}
+      tag: ${{ steps.release.outputs['wizard--tag_name'] }}
     steps:
       - uses: googleapis/release-please-action@v5
         id: release
 
+  publish:
+    needs: release
+    if: ${{ !failure() && !cancelled() && (needs.release.outputs.created == 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing
+    env:
+      TAG: ${{ needs.release.outputs.tag || inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          if [[ ! "$TAG" =~ ^wizard/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a wizard release tag: $TAG"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
-        if: ${{ steps.release.outputs['wizard--release_created'] }}
         with:
-          ref: ${{ steps.release.outputs['wizard--tag_name'] }}
+          ref: refs/tags/${{ env.TAG }}
 
       - uses: actions/setup-node@v4
-        if: ${{ steps.release.outputs['wizard--release_created'] }}
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
       - name: Publish to npm
-        if: ${{ steps.release.outputs['wizard--release_created'] }}
         working-directory: wizard
         run: |
           name=$(node -p 'require("./package.json").name')
@@ -48,4 +75,5 @@ jobs:
             exit 1
           fi
           npm ci
+          npm test
           npm publish
