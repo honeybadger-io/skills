@@ -19,6 +19,7 @@ import { progress } from "./progress.js";
 import {
   ampHasServer,
   ampWriteMeta,
+  GIT_TIMEOUT,
   codexConfigHasComments,
   commandEnv,
   copilotDisablesHoneybadger,
@@ -359,9 +360,10 @@ function stop(message = "Setup cancelled.", code = 0) {
   return code;
 }
 
-/** `git status --porcelain` lines, or none outside a git repo. */
+/** `git status --porcelain` lines, or none outside a git repo or if git takes longer than GIT_TIMEOUT. */
 function uncommittedChanges() {
-  const result = spawn.sync("git", ["status", "--porcelain"], { encoding: "utf8" });
+  // --no-optional-locks: otherwise git status can rewrite .git/index
+  const result = spawn.sync("git", ["--no-optional-locks", "status", "--porcelain"], { encoding: "utf8", timeout: GIT_TIMEOUT });
   if (result.status !== 0) return [];
   return result.stdout.split("\n").filter(Boolean);
 }
@@ -447,15 +449,12 @@ async function findPlugin(id) {
 // network for minutes.
 const CHECK_TIMEOUT = 15_000;
 
-// Settings that keep a check off the network. Claude Code otherwise contacts api.anthropic.com on each run.
-const CHECK_ENV = { claude: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" } };
-
 /**
  * A command's stdout, or undefined if it fails. A check that takes longer than CHECK_TIMEOUT gets one more
  * try: the slow runs seen so far were rare, and a missing answer can send the plan down the wrong path.
  */
 async function output(bin, args) {
-  const options = { timeout: CHECK_TIMEOUT, env: commandEnv(bin, CHECK_ENV[bin]) };
+  const options = { timeout: CHECK_TIMEOUT, env: commandEnv(bin) };
   let result = await exec(bin, args, options);
   if (result.error?.code === "ETIMEDOUT") result = await exec(bin, args, options);
   return result.status === 0 ? result.stdout : undefined;

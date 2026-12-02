@@ -197,12 +197,22 @@ export function parsePiPackages(stdout, source) {
   return { installed: sources.length > 0, sources };
 }
 
+// Settings that stop each CLI's own update checks and telemetry, which the wizard's commands don't need.
+// Claude Code otherwise contacts api.anthropic.com on each run. npm's update notice also hides the skills CLI's
+// error on a failed install. A value already in the environment wins.
+const QUIET_ENV = {
+  claude: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+  npx: { npm_config_update_notifier: "false" },
+};
+
 /**
+ * The environment for a command the wizard runs: QUIET_ENV for its CLI, then base, then extra.
+ *
  * Started through npx, the wizard inherits npx's settings for its own package
  * (npm_config_package, npm_config_call); an npx it runs would read them and run the wizard's package instead.
  */
 export function commandEnv(bin, extra = {}, base = process.env) {
-  const env = { ...base, ...extra };
+  const env = { ...QUIET_ENV[bin], ...base, ...extra };
   if (bin === "npx") {
     // npm reads npm_config_* in any case
     for (const key of Object.keys(env)) {
@@ -248,9 +258,12 @@ export function ampHasServer(root) {
   }
 }
 
-/** The root of the git repo containing cwd, or cwd outside one. */
+/** How long the wizard waits for git. A slow filesystem monitor can hold git up. */
+export const GIT_TIMEOUT = 15_000;
+
+/** The root of the git repo containing cwd, or cwd outside one or if git takes longer than GIT_TIMEOUT. */
 export function repoRoot(cwd) {
-  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout: GIT_TIMEOUT });
   const root = result.status === 0 ? result.stdout.trim() : "";
   // resolve() turns git's C:/ paths into the platform's own form
   return root ? resolve(root) : cwd;

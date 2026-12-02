@@ -75,7 +75,8 @@ export async function runStep(step) {
     const result = await exec(bin, rest, { env: commandEnv(bin, step.env), cwd: step.cwd, timeout: STEP_TIMEOUT });
     if (result.error) throw result.error;
     if (result.status !== 0) {
-      const output = (result.stderr || result.stdout || "").trim();
+      // Both streams: the skills CLI prints its errors on stdout
+      const output = [result.stderr, result.stdout].map((text) => (text ?? "").trim()).filter(Boolean).join("\n");
       throw new Error(`\`${step.cmd.join(" ")}\` failed${output ? `:\n${output}` : "."}`);
     }
     return step.writes ?? [];

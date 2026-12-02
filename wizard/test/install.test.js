@@ -222,9 +222,16 @@ test("every agent but Claude Code has a skills CLI name", () => {
 
 test("commandEnv drops the npx settings the wizard was started with, only for npx", () => {
   const base = { PATH: "/bin", npm_config_package: "@honeybadger-io/wizard", npm_config_call: "wizard" };
-  assert.deepEqual(commandEnv("npx", { DISABLE_TELEMETRY: "1" }, base), { PATH: "/bin", DISABLE_TELEMETRY: "1" });
-  assert.deepEqual(commandEnv("claude", {}, base), base);
-  assert.deepEqual(commandEnv("npx", {}, { NPM_CONFIG_CALL: "wizard", PATH: "/bin" }), { PATH: "/bin" });
+  const quietNpx = { npm_config_update_notifier: "false" };
+  assert.deepEqual(commandEnv("npx", { DISABLE_TELEMETRY: "1" }, base), { ...quietNpx, PATH: "/bin", DISABLE_TELEMETRY: "1" });
+  assert.deepEqual(commandEnv("codex", {}, base), base);
+  assert.deepEqual(commandEnv("npx", {}, { NPM_CONFIG_CALL: "wizard", PATH: "/bin" }), { ...quietNpx, PATH: "/bin" });
+});
+
+test("commandEnv turns off Claude Code's and npm's own network traffic, unless the environment says otherwise", () => {
+  assert.equal(commandEnv("claude", {}, {}).CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  assert.equal(commandEnv("claude", {}, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "0" }).CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "0");
+  assert.equal(commandEnv("npx", {}, {}).npm_config_update_notifier, "false");
 });
 
 test("nodeAtLeast compares major.minor.patch", () => {
@@ -1039,6 +1046,11 @@ test("runStep runs a command in the step's directory and reports its failure wit
   assert.deepEqual(await runStep({ cmd: [process.execPath, "-e", script], cwd: dir, env: { HB_STEP: "yes" }, writes: ["ran"] }), ["ran"]);
   assert.equal(readFileSync(join(dir, "ran"), "utf8"), "yes");
   await assert.rejects(runStep({ cmd: [process.execPath, "-e", "console.error('nope'); process.exit(1)"] }), /failed:\nnope$/);
+  // The skills CLI prints its errors on stdout, and npm can add a notice on stderr
+  await assert.rejects(
+    runStep({ cmd: [process.execPath, "-e", "console.error('notice'); console.log('real error'); process.exit(1)"] }),
+    /failed:\nnotice\nreal error$/,
+  );
 });
 
 // The whole wizard, with no agent CLIs on PATH
