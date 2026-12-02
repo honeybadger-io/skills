@@ -367,7 +367,7 @@ function stop(message = "Setup cancelled.", code = 0) {
 /** `git status --porcelain` lines, or none outside a git repo or if git takes longer than GIT_TIMEOUT. */
 function uncommittedChanges() {
   // --no-optional-locks: otherwise git status can rewrite .git/index
-  const result = spawn.sync("git", ["--no-optional-locks", "status", "--porcelain"], { encoding: "utf8", timeout: GIT_TIMEOUT });
+  const result = spawn.sync("git", ["--no-optional-locks", "status", "--porcelain"], { encoding: "utf8", timeout: GIT_TIMEOUT, killSignal: "SIGKILL" });
   if (result.status !== 0) return [];
   return result.stdout.split("\n").filter(Boolean);
 }
