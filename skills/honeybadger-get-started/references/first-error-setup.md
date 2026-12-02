@@ -66,7 +66,10 @@ the first case that applies.
    to confirming the error the install sent. Run it once and read its whole output; don't
    pipe it through `tail` or `head`, because the line that says the test error was sent
    comes early. If you missed that line, confirm through the MCP instead of running the
-   install again: every run sends another test error.
+   install again: every run sends another test error. Ruby's sends
+   `HoneybadgerTestingException`, and Laravel's sends
+   `Honeybadger\HoneybadgerLaravel\Exceptions\TestException`, so you can search for that
+   class without the output.
 2. **The docs have a separate test command or snippet** (a `test` command, a settings
    checkbox, a snippet that notifies or raises): run it once, exactly as the docs show.
    If the docs offer several independent triggers (WordPress has separate PHP and JS
@@ -90,8 +93,8 @@ To confirm the test error:
 
 1. Fetch the `errors` topic with `get_reference` for the search syntax.
 2. Call `list_faults` with the project ID, `order: recent`, and `q` matching the error's
-   message. Ingestion usually takes seconds; poll a few times before concluding it's
-   missing.
+   message, or its class when you don't have the message. Ingestion usually takes
+   seconds; poll a few times before concluding it's missing.
 3. Call `get_fault` and `list_fault_notices` on the match. It counts only if the newest
    notice was created after you triggered it: Honeybadger groups repeat errors
    into one fault, so a test from an earlier install can match the search even when
