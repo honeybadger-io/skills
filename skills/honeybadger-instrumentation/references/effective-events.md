@@ -88,7 +88,7 @@ Work out which fits from the library's docs and the code. If you can't find a wa
 
 ## Field shape
 
-- A field keeps one type everywhere. BadgerQL stores each type separately, so a field sent as a number in one place and a string in another splits in two.
+- A field keeps one type everywhere. Insights stores each type of a field separately, and a BadgerQL query reads one type at a time (`::int`, `::str`), so a field sent as a number in one place and a string in another splits in two.
 - Field names don't carry units. Keep each field's unit the same everywhere it appears: numbers in the unit the library's own events use for that field, or Honeybadger's unit strings (`"23ms"`, `"5KB"`), which ingestion converts to microseconds and bytes. Don't mix the two on one field: a `"23ms"` string on a Rails `duration` (milliseconds) lands as 23000. Any string shaped like `<number><unit>` is converted, so watch for strings like a version `"10s"`.
 - Name `event_type`s in the style of the library's automatic events (dotted, snake_case), for example `inventory.sync_finished`.
 - No fields of unbounded size (SQL text, serialized objects, lists, request bodies): truncate or summarize them.
