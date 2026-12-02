@@ -2,7 +2,7 @@ import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import spawn from "cross-spawn";
-import { applyEdits, modify, parse as parseJsonc } from "jsonc-parser";
+import { ParseErrorCode, applyEdits, modify, parse as parseJsonc } from "jsonc-parser";
 import { listInstalledServers, removeServer, upsertServer } from "add-mcp";
 import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 
@@ -27,24 +27,34 @@ export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
 
 /**
  * Adds or replaces a remote server in the project's .agents/mcp_config.json, which Antigravity CLI reads and
- * add-mcp doesn't write. The file may have comments and trailing commas, which the edit keeps.
+ * add-mcp doesn't write. The file may have comments and trailing commas, which the edit keeps, though adding
+ * a server can reformat the mcpServers object around it. An existing entry is replaced whole, as add-mcp does.
  */
 function upsertAntigravityProjectServer(cwd, name, url) {
   const path = join(cwd, ".agents", "mcp_config.json");
   try {
-    const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const raw = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const bom = raw.startsWith("﻿") ? "﻿" : "";
+    let text = raw.slice(bom.length);
+    const eol = text.includes("\r\n") ? "\r\n" : "\n";
     const errors = [];
-    const config = parseJsonc(text || "{}", errors, { allowTrailingComma: true });
-    const servers = config?.mcpServers;
-    if (errors.length > 0 || !isObject(config) || (servers !== undefined && !isObject(servers))) {
+    const config = parseJsonc(text, errors, { allowTrailingComma: true });
+    // A file with nothing but whitespace or comments has no value: start an object after it.
+    if (config === undefined && errors.length === 1 && errors[0].error === ParseErrorCode.ValueExpected) {
+      text = `${text}${text && !text.endsWith("\n") ? eol : ""}{}`;
+      errors.length = 0;
+    }
+    const parsed = config ?? {};
+    const servers = parsed.mcpServers;
+    if (errors.length > 0 || !isObject(parsed) || (servers !== undefined && !isObject(servers))) {
       return { success: false, path, error: "it isn't a JSON object with an mcpServers object" };
     }
-    const edits = modify(text || "{}", ["mcpServers", name], { serverUrl: url }, {
-      formattingOptions: { insertSpaces: true, tabSize: 2, eol: text.includes("\r\n") ? "\r\n" : "\n" },
+    const edits = modify(text, ["mcpServers", name], { serverUrl: url }, {
+      formattingOptions: { insertSpaces: true, tabSize: 2, eol },
     });
-    const updated = applyEdits(text || "{}", edits);
+    const updated = applyEdits(text, edits);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, updated.endsWith("\n") ? updated : `${updated}\n`);
+    writeFileSync(path, bom + (updated.endsWith("\n") ? updated : `${updated}${eol}`));
     return { success: true, path };
   } catch (err) {
     return { success: false, path, error: err.message };

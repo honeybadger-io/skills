@@ -7,6 +7,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
+import { parse as parseJsonc } from "jsonc-parser";
 import {
   AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, repoSource, usesSharedFolder,
 } from "../src/agents.js";
@@ -625,6 +626,35 @@ test("addMcpServer refuses an Antigravity project config it can't read, and leav
   }
 });
 
+test("addMcpServer adds to any Antigravity project config Antigravity reads", () => {
+  const dir = tmp();
+  const file = join(dir, ".agents", "mcp_config.json");
+  mkdirSync(join(dir, ".agents"));
+  const add = () => addMcpServer(["antigravity"], "honeybadger", MCP_URLS.us, { local: true, cwd: dir });
+  const servers = (text) => parseJsonc(text.replace(/^﻿/, ""), [], { allowTrailingComma: true }).mcpServers;
+  const cases = [
+    // Empty, whitespace, or only a comment
+    ["", (t) => assert.equal(t, `{\n  "mcpServers": {\n    "honeybadger": {\n      "serverUrl": "${MCP_URLS.us}"\n    }\n  }\n}\n`)],
+    ["  \n", () => {}],
+    ["// servers go here\n", (t) => assert.match(t, /^\/\/ servers go here\n\{/)],
+    // Another server and no honeybadger entry yet
+    [`{\n  "mcpServers": {\n    "other": { "command": "x" }\n  }\n}\n`, (t) => assert.deepEqual(Object.keys(servers(t)), ["other", "honeybadger"])],
+    // Windows line endings, with no final newline, and a byte order mark
+    [`﻿{\r\n  "mcpServers": {}\r\n}`, (t) => {
+      assert.ok(t.startsWith("﻿{"));
+      assert.doesNotMatch(t, /[^\r]\n/);
+      assert.ok(t.endsWith("}\r\n"));
+    }],
+  ];
+  for (const [content, check] of cases) {
+    writeFileSync(file, content);
+    add();
+    const text = readFileSync(file, "utf8");
+    assert.deepEqual(servers(text).honeybadger, { serverUrl: MCP_URLS.us }, JSON.stringify(content));
+    check(text);
+  }
+});
+
 test("project scope never installs or removes plugins", () => {
   const state = {
     plugins: { codex: { installed: true }, copilot: { installed: true }, pi: { installed: true, sources: ["x"] }, claude: { installed: true } },
@@ -751,6 +781,24 @@ test("--scope rejects unknown values", () => {
   }
   assert.equal(result?.status, 1);
   assert.match(result.stderr, /Unknown scope "team"\. Use global or project\./);
+});
+
+test("--help wraps the agent ids to 80 columns, and the unknown agent error lists every id on one line", () => {
+  const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
+  const env = { ...process.env, HOME: tmp() };
+  const help = execFileSync(process.execPath, [wizard, "--help"], { encoding: "utf8", env });
+  const ids = help.split("\n").filter((line) => /\bclaude, |\bother$/.test(line));
+  assert.ok(ids.length >= 2);
+  for (const line of ids) assert.ok(line.length <= 80, line);
+  for (const agent of AGENTS) assert.match(help, new RegExp(`\\b${agent.id}\\b`));
+  let result;
+  try {
+    execFileSync(process.execPath, [wizard, "--agent", "nope"], { encoding: "utf8", stdio: "pipe", env });
+  } catch (err) {
+    result = err;
+  }
+  assert.equal(result?.status, 1);
+  assert.equal(result.stderr.trim(), `Unknown agent "nope". Use one of: ${AGENTS.map((a) => a.id).join(", ")}.`);
 });
 
 test("projectPaths lists written files relative to the root, once each", () => {
