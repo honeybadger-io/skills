@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'honeybadger\s+install\s+["'']?hbp_fixture_key(?![\w-])["'']?(?=(?:[^\n;&|#]|\\\n)*\s--host[ =]["'']?eu-api\.honeybadger\.io(?=["''`\s]|$))(?=(?:[^\n;&|#]|\\\n)*\s--ui_host[ =]["'']?eu-app\.honeybadger\.io(?=["''`\s]|$))'
+pattern: 'honeybadger\s+install\s+["'']?hbp_fixture_key["'']?(?=[\s`]|$)(?=(?:[^\n;&|#]|\\\n)*\s--host[ =]["'']?eu-api\.honeybadger\.io(?=["''`\s]|$))(?=(?:[^\n;&|#]|\\\n)*\s--ui_host[ =]["'']?eu-app\.honeybadger\.io(?=["''`\s]|$))'
 match: contains
 target: last_message
 ---
