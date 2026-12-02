@@ -302,10 +302,11 @@ async function wizard(argv) {
     return 0;
   }
   p.outro(
-    `Starting ${agent.name}. When it asks, log in to Honeybadger in your browser.` +
+    `Starting ${agent.name}. ${agent.login ? loginLine(agent) : "When it asks, log in to Honeybadger in your browser."}` +
       (pending ? " The steps above still need doing." : ""),
   );
-  const result = spawn.sync(agent.bin, agent.launch(prompt(region)), { stdio: "inherit", cwd: project ? root : undefined });
+  const dir = project ? root : process.cwd();
+  const result = spawn.sync(agent.bin, agent.launch(prompt(region), dir), { stdio: "inherit", cwd: project ? root : undefined });
   return result.status ?? 1;
 }
 
@@ -333,15 +334,22 @@ async function pickLaunch(agents, { skip, yes }) {
   return launchable.find((a) => a.id === id);
 }
 
+/** How to log in to the MCP server in an agent that doesn't ask. */
+function loginLine(agent) {
+  return `To log in to Honeybadger, ${agent.login}.`;
+}
+
 /** How to start an agent. dir is where, if not the current directory. region is the account's. */
 function showPrompt(agents, dir, region) {
   const [agent] = agents;
   if (agents.length === 1 && agent.bin && agent.launch) {
     const cd = dir ? `cd ${quote(dir)} && ` : "";
-    p.note(`${cd}${agent.bin} ${agent.launch(prompt(region)).map(quote).join(" ")}`, "Start your agent with");
+    const command = `${cd}${agent.bin} ${agent.launch(prompt(region), dir ?? process.cwd()).map(quote).join(" ")}`;
+    p.note(agent.login ? `${command}\n\n${loginLine(agent)}` : command, "Start your agent with");
   } else {
     const names = list(agents, "disjunction");
-    p.note(prompt(region), `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
+    const logins = agents.filter((a) => a.login).map((a) => `\n\nIn ${a.name}, ${a.login} to log in to Honeybadger.`);
+    p.note(prompt(region) + logins.join(""), `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
   }
 }
 
@@ -474,12 +482,13 @@ function describe(step) {
     return step.ignoreFailure ? `${cmd}  (if present)` : cmd;
   }
   if (step.remove) return `  add-mcp: remove ${step.name} from ${step.mcp.join(", ")}`;
-  // The wizard writes Antigravity's project config itself; add-mcp writes the rest.
-  const own = step.local ? step.mcp.filter((agent) => agent === "antigravity") : [];
+  // The wizard writes Antigravity's config itself; add-mcp writes the rest.
+  const own = step.mcp.filter((agent) => agent === "antigravity");
   const rest = step.mcp.filter((agent) => !own.includes(agent));
+  const ownFile = step.local ? ".agents/mcp_config.json" : "~/.gemini/config/mcp_config.json";
   return [
     ...(rest.length > 0 ? [`  add-mcp: ${step.name} = ${step.url} for ${rest.join(", ")}`] : []),
-    ...(own.length > 0 ? [`  .agents/mcp_config.json: ${step.name} = ${step.url} for antigravity`] : []),
+    ...(own.length > 0 ? [`  ${ownFile}: ${step.name} = ${step.url} for antigravity`] : []),
   ].join("\n");
 }
 

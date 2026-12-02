@@ -56,8 +56,9 @@ export function prompt(region) {
  *   bins     - CLI names to look for on PATH, in order
  *   skills   - the skills CLI's name for the agent
  *   mcp      - add-mcp's agent id, if add-mcp can register the MCP server
- *   launch   - args that start the agent interactively with a prompt; null if
- *              the wizard can't start it
+ *   launch   - (prompt, dir) => args that start the agent interactively with a
+ *              prompt in dir; null if the wizard can't start it
+ *   login    - the steps to log in to the MCP server in the agent, if it doesn't ask
  *   hint     - shown next to the agent in the picker
  *   listName - the name used mid-sentence, if different
  *   plugin   - true if the agent has a Honeybadger plugin the wizard can install
@@ -110,14 +111,16 @@ export const AGENTS = [
     launch: (prompt) => ["-i", prompt],
   },
   {
-    // Reads ~/.agents/skills since 1.5.16. add-mcp writes its global config only; see addMcpServer for the
-    // project's .agents/mcp_config.json.
+    // Reads ~/.agents/skills since 1.5.16. The wizard writes its MCP config itself; see addMcpServer.
     id: "antigravity",
     skills: "antigravity-cli",
     name: "Antigravity CLI",
     bins: ["agy"],
     mcp: "antigravity",
-    launch: (prompt) => ["-i", prompt],
+    // Without --add-dir the session can start with no active workspace, even in a trusted folder.
+    launch: (prompt, dir) => ["--add-dir", dir, "-i", prompt],
+    // agy has no login command and doesn't start the MCP server's sign-in itself.
+    login: "type /mcp, select honeybadger and choose Authenticate",
   },
   {
     id: "copilot",
