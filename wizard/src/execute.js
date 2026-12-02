@@ -9,7 +9,7 @@ export function stopRunning() {
 }
 
 /** How long an install step may run before the wizard stops it. */
-export const STEP_TIMEOUT = 5 * 60_000;
+export const STEP_TIMEOUT = 2 * 60_000;
 
 // How long to wait for a command's output to end after it exits. A process it left running can hold the
 // output open, and Node waits for that before it reports the command closed.
