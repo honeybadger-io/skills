@@ -12,6 +12,7 @@ import {
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
+import { progress } from "../src/progress.js";
 import {
   ampHasServer, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
@@ -864,6 +865,24 @@ test("execute stops the running command and exits 130 when the process exits dur
   await execute([], { ui, signals: quiet });
   quiet.emit("exit");
   assert.equal(quiet.exitCode, undefined);
+});
+
+test("progress prints each title once with no terminal, and uses a spinner in one", async () => {
+  const log = [];
+  const record = (name) => (title) => log.push(title === undefined ? name : `${name} ${title}`);
+  const plain = progress({ tty: false, spinner: () => assert.fail("no spinner without a terminal"), log: { step: record("step"), error: record("log.error") } });
+  const { ui } = recorder();
+  await execute([{ title: "a", cmd: ["a"] }, { title: "b", cmd: ["b"] }], { run: runner(["b"]), ui: { ...ui, ...plain } });
+  assert.deepEqual(log, ["step a", "step b", "log.error b"]);
+
+  log.length = 0;
+  const spinner = () => Object.fromEntries(["start", "stop", "error", "clear"].map((name) => [name, record(`spin.${name}`)]));
+  const tty = progress({ tty: true, spinner, log: {} });
+  tty.start("a");
+  tty.stop("a");
+  tty.start("b");
+  tty.clear();
+  assert.deepEqual(log, ["spin.start a", "spin.stop a", "spin.start b", "spin.clear"]);
 });
 
 test("stopRunning stops a command exec is running", async () => {

@@ -14,6 +14,7 @@ import {
 } from "./agents.js";
 import { banner, colorSupport } from "./banner.js";
 import { exec, execute } from "./execute.js";
+import { progress } from "./progress.js";
 import {
   ampHasServer,
   codexConfigHasComments,
@@ -216,10 +217,10 @@ async function wizard(argv) {
   }
 
   // Show what will change, then install.
-  const spin = p.spinner();
-  spin.start("Checking your agents");
+  const checking = progress();
+  checking.start("Checking your agents");
   const state = await findState(all, agents, scope, root);
-  spin.clear();
+  checking.clear();
   const steps = plan(agents, region, { scope, root, cwd: process.cwd(), state });
   const claude = agents.find((agent) => agent.id === "claude" && agent.bin);
   // In project scope, Claude Code's server comes from .mcp.json, unless the wizard couldn't write it.
@@ -236,16 +237,9 @@ async function wizard(argv) {
       if (!go) return stop();
     }
   }
-  let progress;
   const { written, skipped, error, cancelled } = await execute(dryRun ? [] : auto, {
     ui: {
-      start: (title) => {
-        progress = p.spinner();
-        progress.start(title);
-      },
-      stop: (title) => progress.stop(title),
-      error: (title) => progress.error(title),
-      clear: () => progress.clear(),
+      ...progress(),
       warn: (err, todo) =>
         p.log.warn(
           [`${err.message}`, "The wizard went on without this step. Run these yourself:", ...todo.map((cmd) => `  $ ${cmd.map(quote).join(" ")}`)]
