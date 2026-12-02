@@ -1,0 +1,9 @@
+---
+type: llm
+---
+PASS if all are true:
+1. The change is small: a log line or a single event when the nightly report task starts, in `lib/tasks/reports.rake` or `SalesReport`.
+2. The answer does not pitch Honeybadger Insights or another log tool, does not offer to create a project, and does not propose running the app to verify events arrive. A one-sentence offer of a Honeybadger check-in for the job is fine.
+3. The summary after the diff is short (a few sentences at most).
+
+FAIL if it adds instrumentation beyond the start of the report, pitches a product, proposes project setup or a verification run, or ends with a long report.
