@@ -52,9 +52,13 @@ To see what the directory gets, run `python3 scripts/build_claude_directory.py <
 
 release-please releases `@honeybadger-io/wizard`, from `release-please-config.json` and `.release-please-manifest.json`. Don't bump `wizard/package.json` or edit `wizard/CHANGELOG.md` by hand.
 
-1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat` or `fix` commit that touches `wizard/` makes release-please open or update a release PR.
+1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat` or `fix` commit that touches `wizard/` makes release-please open or update a release PR. Other commit types don't.
 2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and publishes to npm through trusted publishing. There is no npm token.
 3. If the publish job fails, re-run that job. Otherwise run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`.
+
+Release candidates and betas (`X.Y.Z-rc.N`, `X.Y.Z-beta.N`) publish to the `next` dist-tag instead of `latest`. While the wizard is below 1.0, `prerelease: true` marks every wizard GitHub release as a pre-release, so none takes "Latest" from the plugin.
+
+To cut a release candidate, set `release-as` for the `wizard` package in `release-please-config.json` (for example `0.1.0-rc.2`). release-please opens the release PR only when a `feat` or `fix` commit under `wizard/` has landed since the last release. Without `release-as`, a bump keeps the suffix (`0.1.0-rc.1` plus a `fix` gives `0.1.1-rc.1`). So cut the final release with `release-as` too (for example `0.1.0`), with the same commit requirement. After the final release ships, remove `release-as`.
 
 Wizard versions are separate from the plugin's. `scripts/bump.py` and `v*` tags are for the plugin only.
 

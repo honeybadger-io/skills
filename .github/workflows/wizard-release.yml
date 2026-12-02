@@ -48,7 +48,7 @@ jobs:
     steps:
       - name: Check the tag
         run: |
-          if [[ ! "$TAG" =~ ^wizard/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$TAG" =~ ^wizard/v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta)\.[0-9]+)?$ ]]; then
             echo "Not a wizard release tag: $TAG"
             exit 1
           fi
@@ -81,4 +81,8 @@ jobs:
           fi
           npm ci
           npm test
-          npm publish
+          # npm refuses to publish a prerelease without --tag. Keep it off latest.
+          case "${TAG#wizard/v}" in
+            *-*) npm publish --tag next ;;
+            *) npm publish ;;
+          esac
