@@ -6,6 +6,7 @@ import * as p from "@clack/prompts";
 import spawn from "cross-spawn";
 import {
   AGENTS,
+  MARKETPLACE,
   PROMPT,
   findAgent,
   piSource,
@@ -18,7 +19,9 @@ import { progress } from "./progress.js";
 import {
   ampHasServer,
   ampWriteMeta,
+  GIT_TIMEOUT,
   codexConfigHasComments,
+  commandEnv,
   copilotDisablesHoneybadger,
   findBin,
   homePath,
@@ -145,6 +148,10 @@ async function wizard(argv) {
   if (region === undefined) return stop();
 
   const root = repoRoot(process.cwd());
+  if (root === undefined) {
+    p.log.error(`git didn't find this project's root in ${GIT_TIMEOUT / 1000} seconds.`);
+    return stop("Setup cancelled.", 1);
+  }
   const scope =
     args.scope ??
     (yes
@@ -178,7 +185,11 @@ async function wizard(argv) {
   }
 
   const changes = uncommittedChanges();
-  if (changes.length > 0 && !yes) {
+  if (changes === null && !yes) {
+    p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
+    const go = await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
+    if (!go) return stop("Commit or stash any changes, then run the wizard again.");
+  } else if (changes?.length > 0 && !yes) {
     const shown = changes.slice(0, 10).join("\n");
     const more = changes.length > 10 ? `\n...and ${changes.length - 10} more` : "";
     p.log.warn(
@@ -357,10 +368,11 @@ function stop(message = "Setup cancelled.", code = 0) {
   return code;
 }
 
-/** `git status --porcelain` lines, or none outside a git repo. */
-function uncommittedChanges() {
-  const result = spawn.sync("git", ["status", "--porcelain"], { encoding: "utf8" });
-  if (result.status !== 0) return [];
+/** `git status --porcelain` lines, none outside a git repo, or null if git takes longer than timeout. */
+export function uncommittedChanges(timeout = GIT_TIMEOUT) {
+  // --no-optional-locks: otherwise git status can rewrite .git/index
+  const result = spawn.sync("git", ["--no-optional-locks", "status", "--porcelain"], { encoding: "utf8", timeout, killSignal: "SIGKILL" });
+  if (result.status !== 0) return result.error?.code === "ETIMEDOUT" ? null : [];
   return result.stdout.split("\n").filter(Boolean);
 }
 
@@ -432,7 +444,8 @@ async function marketplaces(bin) {
 async function findPlugin(id) {
   const [args, parse] = {
     claude: [["plugin", "list", "--json"], parseClaudePlugins],
-    codex: [["plugin", "list", "--json"], parseCodexPlugins],
+    // Without --marketplace, Codex also downloads OpenAI's plugin catalog when its copy is over 3 hours old.
+    codex: [["plugin", "list", "--marketplace", MARKETPLACE, "--json"], parseCodexPlugins],
     copilot: [["plugin", "list", "--json"], parseCopilotPlugins],
     pi: [["list"], (stdout) => parsePiPackages(stdout, piSource())],
   }[id];
@@ -440,9 +453,18 @@ async function findPlugin(id) {
   return (stdout !== undefined && parse(stdout)) || { installed: null };
 }
 
-/** A command's stdout, or undefined if it fails. */
+// How long a check may take. The agents' CLIs answer in a few seconds, but Codex has been seen to wait on the
+// network for minutes.
+const CHECK_TIMEOUT = 15_000;
+
+/**
+ * A command's stdout, or undefined if it fails. A check that takes longer than CHECK_TIMEOUT gets one more
+ * try: the slow runs seen so far were rare, and a missing answer can send the plan down the wrong path.
+ */
 async function output(bin, args) {
-  const result = await exec(bin, args);
+  const options = { timeout: CHECK_TIMEOUT, env: commandEnv(bin) };
+  let result = await exec(bin, args, options);
+  if (result.error?.code === "ETIMEDOUT") result = await exec(bin, args, options);
   return result.status === 0 ? result.stdout : undefined;
 }
 

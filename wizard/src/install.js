@@ -197,12 +197,25 @@ export function parsePiPackages(stdout, source) {
   return { installed: sources.length > 0, sources };
 }
 
+// Settings that stop each CLI's own update checks and telemetry, which the wizard's commands don't need.
+// Claude Code otherwise contacts api.anthropic.com on each run. npm's update notice also hides the skills CLI's
+// error on a failed install. A value already in the environment wins.
+const QUIET_ENV = {
+  claude: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+  npx: { npm_config_update_notifier: "false" },
+};
+
 /**
+ * The environment for a command the wizard runs: QUIET_ENV for its CLI, then base, then extra.
+ *
  * Started through npx, the wizard inherits npx's settings for its own package
  * (npm_config_package, npm_config_call); an npx it runs would read them and run the wizard's package instead.
  */
 export function commandEnv(bin, extra = {}, base = process.env) {
-  const env = { ...base, ...extra };
+  // npm reads npm_config_* in any case, so a value set as NPM_CONFIG_* also wins
+  const set = new Set(Object.keys({ ...base, ...extra }).map((key) => key.toLowerCase()));
+  const quiet = Object.entries(QUIET_ENV[bin] ?? {}).filter(([key]) => !set.has(key.toLowerCase()));
+  const env = { ...Object.fromEntries(quiet), ...base, ...extra };
   if (bin === "npx") {
     // npm reads npm_config_* in any case
     for (const key of Object.keys(env)) {
@@ -248,9 +261,14 @@ export function ampHasServer(root) {
   }
 }
 
-/** The root of the git repo containing cwd, or cwd outside one. */
-export function repoRoot(cwd) {
-  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8" });
+/** How long the wizard waits for git. A slow filesystem monitor can hold git up. */
+export const GIT_TIMEOUT = 15_000;
+
+/** The root of the git repo containing cwd, cwd outside one, or undefined if git takes longer than timeout. */
+export function repoRoot(cwd, timeout = GIT_TIMEOUT) {
+  const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL" });
+  // A status of 0 with a timeout: git answered, but a process it left running held its output open
+  if (result.status !== 0 && result.error?.code === "ETIMEDOUT") return undefined;
   const root = result.status === 0 ? result.stdout.trim() : "";
   // resolve() turns git's C:/ paths into the platform's own form
   return root ? resolve(root) : cwd;

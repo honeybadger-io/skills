@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import {
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
+import { uncommittedChanges } from "../src/main.js";
 import { progress } from "../src/progress.js";
 import {
   addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
@@ -222,9 +223,18 @@ test("every agent but Claude Code has a skills CLI name", () => {
 
 test("commandEnv drops the npx settings the wizard was started with, only for npx", () => {
   const base = { PATH: "/bin", npm_config_package: "@honeybadger-io/wizard", npm_config_call: "wizard" };
-  assert.deepEqual(commandEnv("npx", { DISABLE_TELEMETRY: "1" }, base), { PATH: "/bin", DISABLE_TELEMETRY: "1" });
-  assert.deepEqual(commandEnv("claude", {}, base), base);
-  assert.deepEqual(commandEnv("npx", {}, { NPM_CONFIG_CALL: "wizard", PATH: "/bin" }), { PATH: "/bin" });
+  const quietNpx = { npm_config_update_notifier: "false" };
+  assert.deepEqual(commandEnv("npx", { DISABLE_TELEMETRY: "1" }, base), { ...quietNpx, PATH: "/bin", DISABLE_TELEMETRY: "1" });
+  assert.deepEqual(commandEnv("codex", {}, base), base);
+  assert.deepEqual(commandEnv("npx", {}, { NPM_CONFIG_CALL: "wizard", PATH: "/bin" }), { ...quietNpx, PATH: "/bin" });
+});
+
+test("commandEnv turns off Claude Code's and npm's own network traffic, unless the environment says otherwise", () => {
+  assert.equal(commandEnv("claude", {}, {}).CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  assert.equal(commandEnv("claude", {}, { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "0" }).CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "0");
+  assert.equal(commandEnv("npx", {}, {}).npm_config_update_notifier, "false");
+  // npm reads either case
+  assert.equal("npm_config_update_notifier" in commandEnv("npx", {}, { NPM_CONFIG_UPDATE_NOTIFIER: "true" }), false);
 });
 
 test("nodeAtLeast compares major.minor.patch", () => {
@@ -771,6 +781,36 @@ test("repoRoot finds the git root from a subdirectory, or keeps the directory ou
   assert.equal(repoRoot(plain), plain);
 });
 
+test("repoRoot returns undefined when git takes too long, rather than guessing the directory", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  // Ignores SIGTERM, as a stuck git might
+  writeFileSync(join(bin, "git"), "#!/bin/sh\ntrap '' TERM\nsleep 5\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  try {
+    const started = Date.now();
+    assert.equal(repoRoot(tmp(), 500), undefined);
+    assert.ok(Date.now() - started < 3000);
+    // git answered, but left a process holding its output past the timeout
+    writeFileSync(join(bin, "git"), "#!/bin/sh\n(sleep 5) &\necho /the/root\n", { mode: 0o755 });
+    assert.equal(repoRoot(tmp(), 500), resolve("/the/root"));
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("uncommittedChanges returns null when git takes too long, rather than reporting a clean tree", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 5\n", { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${path}`;
+  try {
+    assert.equal(uncommittedChanges(500), null);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
 test("--scope rejects unknown values", () => {
   const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
   let result;
@@ -949,22 +989,24 @@ test("execute passes over a failed step with ignoreFailure", async () => {
   assert.deepEqual(log, ["start remove", "clear", "start add", "stop add"]);
 });
 
-test("execute stops on SIGINT, whatever kind of step was running, and stops its command", async () => {
-  const { ui } = recorder();
-  const signals = new EventEmitter();
-  const ran = [];
-  let stopped = 0;
-  const run = async (step) => {
-    ran.push(step.title);
-    signals.emit("SIGINT");
-    throw new Error("killed");
-  };
-  const steps = [{ title: "a", cmd: ["a"], ignoreFailure: true }, { title: "b", cmd: ["b"] }];
-  assert.deepEqual(await execute(steps, { run, ui, signals, stop: () => stopped++ }), { written: [], skipped: [], cancelled: true });
-  assert.deepEqual(ran, ["a"]);
-  assert.equal(stopped, 1);
-  assert.equal(signals.listenerCount("SIGINT") + signals.listenerCount("exit"), 0);
-});
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  test(`execute stops on ${signal}, whatever kind of step was running, and stops its command`, async () => {
+    const { ui } = recorder();
+    const signals = new EventEmitter();
+    const ran = [];
+    let stopped = 0;
+    const run = async (step) => {
+      ran.push(step.title);
+      signals.emit(signal);
+      throw new Error("killed");
+    };
+    const steps = [{ title: "a", cmd: ["a"], ignoreFailure: true }, { title: "b", cmd: ["b"] }];
+    assert.deepEqual(await execute(steps, { run, ui, signals, stop: () => stopped++ }), { written: [], skipped: [], cancelled: true });
+    assert.deepEqual(ran, ["a"]);
+    assert.equal(stopped, 1);
+    assert.equal(signals.eventNames().length, 0);
+  });
+}
 
 // In a terminal the spinner reads Ctrl-C as a key and calls process.exit(0)
 test("execute stops the running command and exits 130 when the process exits during a step", async () => {
@@ -1014,12 +1056,63 @@ test("exec returns a command's output and status without throwing", async () => 
   assert.equal(missing.error.code, "ENOENT");
 });
 
+test("exec stops a command that runs past its timeout", async () => {
+  const started = Date.now();
+  const result = await exec(process.execPath, ["-e", "console.log('partial'); setTimeout(() => {}, 60000)"], { timeout: 2000 });
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(result.error.code, "ETIMEDOUT");
+  assert.match(result.error.message, /didn't finish in 2 seconds\.$/);
+  assert.equal(result.stdout.trim(), "partial");
+});
+
+test("exec returns when a command exits, though a process it started still holds its output", async () => {
+  // Like Codex, which can leave a process running with the wizard's pipes open
+  const script = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit", detached: true }).unref();
+    console.log("out");`;
+  const started = Date.now();
+  const result = await exec(process.execPath, ["-e", script]);
+  assert.ok(Date.now() - started < 5000);
+  assert.deepEqual([result.status, result.stdout.trim(), result.error], [0, "out", undefined]);
+});
+
+test("exec doesn't time out a command that exited before its timeout while a process it started holds its output", async () => {
+  // Exits at about 1 second, so its timeout (1.5 seconds) passes during the 1-second wait for its output
+  const script = `require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit", detached: true }).unref();
+    setTimeout(() => console.log("out"), 1000);`;
+  const result = await exec(process.execPath, ["-e", script], { timeout: 1500 });
+  assert.deepEqual([result.status, result.stdout.trim(), result.error], [0, "out", undefined]);
+});
+
+// On Linux, npx runs its command through dash, which doesn't pass SIGTERM on. "; true" keeps any sh from
+// replacing itself with the command.
+test("exec with group stops the processes a command started when it times out, even ones that ignore SIGTERM", { skip: process.platform === "win32" }, async () => {
+  const dir = tmp();
+  const pidFile = join(dir, "pid");
+  const inner = `process.on("SIGTERM", () => {}); require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 10000)`;
+  const result = await exec("sh", ["-c", `${JSON.stringify(process.execPath)} -e '${inner}'; true`], { timeout: 1000, group: true });
+  assert.equal(result.error?.code, "ETIMEDOUT");
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(alive(), false);
+});
+
+test("runStep keeps a timed-out command's output in its error", async () => {
+  const step = { cmd: [process.execPath, "-e", "console.error('warn'); console.log('progress'); setTimeout(() => {}, 10000)"] };
+  await assert.rejects(runStep(step, { timeout: 1000 }), /didn't finish in 1 second\.\nwarn\nprogress$/);
+});
+
 test("runStep runs a command in the step's directory and reports its failure with its output", async () => {
   const dir = tmp();
   const script = "require('fs').writeFileSync('ran', process.env.HB_STEP)";
   assert.deepEqual(await runStep({ cmd: [process.execPath, "-e", script], cwd: dir, env: { HB_STEP: "yes" }, writes: ["ran"] }), ["ran"]);
   assert.equal(readFileSync(join(dir, "ran"), "utf8"), "yes");
   await assert.rejects(runStep({ cmd: [process.execPath, "-e", "console.error('nope'); process.exit(1)"] }), /failed:\nnope$/);
+  // The skills CLI prints its errors on stdout, and npm can add a notice on stderr
+  await assert.rejects(
+    runStep({ cmd: [process.execPath, "-e", "console.error('notice'); console.log('real error'); process.exit(1)"] }),
+    /failed:\nnotice\nreal error$/,
+  );
 });
 
 // The whole wizard, with no agent CLIs on PATH
