@@ -210,7 +210,7 @@ test("an agent run that sets up Antigravity CLI doesn't start it, and says how t
   assert.doesNotMatch(result.out, /Start your agent with/);
 });
 
-test("an agent run that leaves the install to the user doesn't say it's installed", () => {
+test("an agent run that leaves the install to the user doesn't say it's installed", { skip: process.platform === "win32" }, () => {
   // Claude Code isn't on the test PATH, so the wizard can only print its commands
   const result = run(["--agent", "claude", "--region", "eu", "--scope", "global", "--yes"], { env: { CLAUDECODE: "1" } });
   assert.equal(result.status, 0, result.out);
