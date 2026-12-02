@@ -64,8 +64,9 @@ export async function runStep(step) {
  *   error     - set if a required step failed; the steps after it didn't run
  *   cancelled - true if the wizard got SIGINT; the steps after that didn't run
  *
- * In a terminal, Ctrl-C doesn't come back here: the spinner reads it as a key and exits the process. Either
- * way the running command is stopped and the exit code is 130.
+ * When stdin and stdout are both terminals, Ctrl-C doesn't come back here: the spinner reads it as a key and
+ * exits the process. Otherwise Ctrl-C is a SIGINT. Either way the running command is stopped and the exit
+ * code is 130.
  *
  * A failed step with ignoreFailure is passed over silently.
  *

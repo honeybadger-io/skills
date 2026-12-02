@@ -237,6 +237,17 @@ export function projectPaths(root, paths) {
   return [...new Set(paths.map((path) => relative(root, resolve(root, path))))];
 }
 
+/**
+ * The .amp-write-meta files next to the Amp settings files in written, relative to root. Amp writes one with
+ * each change to its settings: a hash and a time, for this machine only.
+ */
+export function ampWriteMeta(root, written) {
+  return projectPaths(root, written)
+    .filter((path) => path === join(".amp", "settings.json"))
+    .map((path) => `${path}.amp-write-meta`)
+    .filter((path) => existsSync(join(root, path)));
+}
+
 /** True if dir looks like an app: a git repo or a common dependency manifest. */
 export function looksLikeProject(dir) {
   const markers = [
