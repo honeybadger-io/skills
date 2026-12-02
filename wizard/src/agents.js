@@ -102,6 +102,16 @@ export const AGENTS = [
     launch: (prompt) => ["-i", prompt],
   },
   {
+    // Reads ~/.agents/skills since 1.5.16. add-mcp writes its global config only; see addMcpServer for the
+    // project's .agents/mcp_config.json.
+    id: "antigravity",
+    skills: "antigravity-cli",
+    name: "Antigravity CLI",
+    bins: ["agy"],
+    mcp: "antigravity",
+    launch: (prompt) => ["-i", prompt],
+  },
+  {
     id: "copilot",
     plugin: true,
     skills: "github-copilot",

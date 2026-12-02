@@ -14,7 +14,7 @@ import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import { progress } from "../src/progress.js";
 import {
-  ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
+  addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -141,7 +141,7 @@ test("other agents get the skills in one skills CLI run, and one MCP step", () =
   assert.equal(installs.length, 1);
   assert.deepEqual(installs[0].cmd, [
     "npx", "-y", SKILLS_CLI, "add", REPO, "--global",
-    "--agent", "codex", "cursor", "opencode", "gemini-cli", "github-copilot", "amp", "pi", "universal",
+    "--agent", "codex", "cursor", "opencode", "gemini-cli", "antigravity-cli", "github-copilot", "amp", "pi", "universal",
     "--skill", "*", "--yes",
   ]);
   assert.equal(installs[0].env.DISABLE_TELEMETRY, "1");
@@ -568,6 +568,61 @@ test("project scope writes each agent's MCP config locally", () => {
   // The summary title says it's for this project
   assert.equal(mcp[0].title, "Adding the MCP server to Claude Code, Codex, Cursor, GitHub Copilot CLI, and Pi");
   assert.equal(project(on("cursor"), "eu").find((s) => s.mcp).url, MCP_URLS.eu);
+});
+
+test("Antigravity CLI gets the skills in ~/.agents/skills and the MCP server in its global config", () => {
+  for (const region of ["us", "eu"]) {
+    const steps = plan(on("antigravity"), region, { env: {} });
+    assert.deepEqual(skillsInstall(steps)[0].cmd, [
+      "npx", "-y", SKILLS_CLI, "add", REPO, "--global", "--agent", "antigravity-cli", "--skill", "*", "--yes",
+    ]);
+    assert.deepEqual(mcpSteps(steps), [{ mcp: ["antigravity"], name: "honeybadger", url: MCP_URLS[region], remove: undefined }]);
+  }
+  assert.deepEqual(findAgent("antigravity").launch("hi"), ["-i", "hi"]);
+});
+
+test("project scope gives Antigravity CLI .agents/skills and .agents/mcp_config.json", () => {
+  const steps = project(on("antigravity", "cursor"), "eu");
+  assert.deepEqual(skillsInstall(steps)[0].cmd.slice(5), ["--agent", "antigravity-cli", "cursor", "--skill", "*", "--yes"]);
+  const mcp = steps.filter((s) => s.mcp);
+  assert.deepEqual(mcp.map(({ mcp, local, url }) => ({ mcp, local, url })), [{ mcp: ["antigravity", "cursor"], local: true, url: MCP_URLS.eu }]);
+});
+
+test("addMcpServer writes Antigravity's project config, keeping its other servers and comments", () => {
+  const home = tmp();
+  const dir = tmp();
+  const file = join(dir, ".agents", "mcp_config.json");
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const run = (url) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    console.log(JSON.stringify(addMcpServer(["antigravity"], "honeybadger", ${JSON.stringify(url)}, { local: true, cwd: ${JSON.stringify(dir)} })));
+  `], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
+
+  // A new file
+  assert.deepEqual(JSON.parse(run(MCP_URLS.eu)), [file]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mcpServers: { honeybadger: { serverUrl: MCP_URLS.eu } } });
+
+  // An existing file with comments and a trailing comma, which Antigravity accepts
+  writeFileSync(file, `{\n  // team servers\n  "mcpServers": {\n    "other": { "command": "x" },\n    "honeybadger": { "serverUrl": "${MCP_URLS.eu}" },\n  },\n}\n`);
+  run(MCP_URLS.us);
+  const text = readFileSync(file, "utf8");
+  assert.match(text, /\/\/ team servers/);
+  assert.match(text, /"other": \{ "command": "x" \}/);
+  assert.match(text, new RegExp(`"serverUrl": "${MCP_URLS.us}"`));
+  assert.doesNotMatch(text, /eu-mcp/);
+  // Nothing global: add-mcp's Antigravity config is in the home directory
+  assert.ok(!existsSync(join(home, ".gemini")));
+});
+
+test("addMcpServer refuses an Antigravity project config it can't read, and leaves it alone", () => {
+  const dir = tmp();
+  const file = join(dir, ".agents", "mcp_config.json");
+  mkdirSync(join(dir, ".agents"));
+  for (const content of ["{ not json", "[]", `{ "mcpServers": [] }`]) {
+    writeFileSync(file, content);
+    assert.throws(() => addMcpServer(["antigravity"], "honeybadger", MCP_URLS.us, { local: true, cwd: dir }), /Couldn't update .*mcp_config\.json/);
+    assert.equal(readFileSync(file, "utf8"), content);
+  }
 });
 
 test("project scope never installs or removes plugins", () => {

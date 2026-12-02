@@ -36,7 +36,9 @@ import {
   shellQuote,
 } from "./install.js";
 
-const IDS = AGENTS.map((agent) => agent.id).join(", ");
+// Wrapped to fit 80 columns under the --agent option
+const IDS = AGENTS.map((agent) => agent.id).join(", ").replace(/(.{1,60})(, |$)/g, (_, line, sep) => `${line}${sep.trim()}\n`)
+  .trimEnd().replaceAll("\n", `\n${" ".repeat(21)}`);
 
 const HELP = `Set up Honeybadger with your coding agent.
 

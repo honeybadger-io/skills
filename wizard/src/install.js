@@ -1,7 +1,8 @@
-import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import spawn from "cross-spawn";
+import { applyEdits, modify, parse as parseJsonc } from "jsonc-parser";
 import { listInstalledServers, removeServer, upsertServer } from "add-mcp";
 import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 
@@ -12,7 +13,9 @@ import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
   const written = [];
   for (const agent of agents) {
-    const result = upsertServer(agent, name, { type: "http", url }, { local, cwd });
+    const result = local && agent === "antigravity"
+      ? upsertAntigravityProjectServer(cwd, name, url)
+      : upsertServer(agent, name, { type: "http", url }, { local, cwd });
     if (!result.success) {
       // The paths already written, so the wizard can still list them
       throw Object.assign(new Error(`Couldn't update ${result.path}: ${result.error}`), { written });
@@ -21,6 +24,34 @@ export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
   }
   return written;
 }
+
+/**
+ * Adds or replaces a remote server in the project's .agents/mcp_config.json, which Antigravity CLI reads and
+ * add-mcp doesn't write. The file may have comments and trailing commas, which the edit keeps.
+ */
+function upsertAntigravityProjectServer(cwd, name, url) {
+  const path = join(cwd, ".agents", "mcp_config.json");
+  try {
+    const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const errors = [];
+    const config = parseJsonc(text || "{}", errors, { allowTrailingComma: true });
+    const servers = config?.mcpServers;
+    if (errors.length > 0 || !isObject(config) || (servers !== undefined && !isObject(servers))) {
+      return { success: false, path, error: "it isn't a JSON object with an mcpServers object" };
+    }
+    const edits = modify(text || "{}", ["mcpServers", name], { serverUrl: url }, {
+      formattingOptions: { insertSpaces: true, tabSize: 2, eol: text.includes("\r\n") ? "\r\n" : "\n" },
+    });
+    const updated = applyEdits(text || "{}", edits);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, updated.endsWith("\n") ? updated : `${updated}\n`);
+    return { success: true, path };
+  } catch (err) {
+    return { success: false, path, error: err.message };
+  }
+}
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Removes the MCP server from each add-mcp agent's config, if it's there. */
 export function removeMcpServer(agents, name, { local = false, cwd } = {}) {
