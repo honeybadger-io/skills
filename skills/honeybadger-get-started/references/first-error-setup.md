@@ -63,7 +63,10 @@ the first case that applies.
    write the config *and* send a test exception through the app. Running the install
    command, with the region options the docs show for EU accounts, is the verification. Do not also run `honeybadger test` or
    `honeybadger:test`, call `notify`, add a route, or raise anything yourself; go straight
-   to confirming the error the install sent.
+   to confirming the error the install sent. Run it once and read its whole output; don't
+   pipe it through `tail` or `head`, because the line that says the test error was sent
+   comes early. If you missed that line, confirm through the MCP instead of running the
+   install again: every run sends another test error.
 2. **The docs have a separate test command or snippet** (a `test` command, a settings
    checkbox, a snippet that notifies or raises): run it once, exactly as the docs show.
    If the docs offer several independent triggers (WordPress has separate PHP and JS
