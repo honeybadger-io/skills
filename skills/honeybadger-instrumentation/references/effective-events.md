@@ -56,7 +56,7 @@ filter event_type::str == "payment.declined"
 
 Decide by what the field describes.
 
-**The unit of work as a whole goes on its wide event.** Each unit of work (a request, a job run, a webhook) has one wide event carrying the properties that are true of it as a whole: who, which order, cart size, plan, the final outcome. That's where wide events are most effective. Put these properties on the unit's own event by one of:
+**The unit of work as a whole goes on its wide event.** Each unit of work (a request, a job run, a webhook) should have one wide event carrying the properties that are true of it as a whole: who, which order, cart size, plan, the final outcome. That's where wide events are most effective. Put these properties on the unit's own event by one of:
 
 - a framework hook on the automatic event's payload (for example Rails' `append_info_to_payload`);
 - the library's per-event hook (`before_event` or its equivalent) adding fields to that one event type only, read from the framework's request-local storage;
