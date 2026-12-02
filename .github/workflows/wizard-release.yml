@@ -7,8 +7,10 @@ name: Release wizard
 # Nobody can install a staged version until a maintainer approves it with 2FA,
 # on npmjs.com or with npm stage approve.
 #
-# If staging fails, re-run the failed publish job. It keeps the release job's
-# tag. Otherwise run it from the tag: gh workflow run wizard-release.yml --ref wizard/vX.Y.Z
+# If the publish job fails, check npm stage list @honeybadger-io/wizard first: if
+# the version is staged, approve it, since npm won't stage it again. If not,
+# re-run the failed publish job, which keeps the release job's tag, or run it
+# from the tag: gh workflow run wizard-release.yml --ref wizard/vX.Y.Z
 
 on:
   workflow_run:

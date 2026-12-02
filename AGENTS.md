@@ -56,7 +56,7 @@ release-please releases `@honeybadger-io/wizard`, from `release-please-config.js
 1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat`, `fix` or `perf` commit that touches `wizard/` makes release-please open or update a release PR. Other commit types don't.
 2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and stages the version on npm with `npm stage publish`, through trusted publishing. There is no npm token.
 3. Approve the staged version, with 2FA. Until then nobody can install it. Use the Staged Packages tab in your npmjs.com account settings, or run `npm stage approve <stage-id>`. The publish job's summary gives the stage ID. Approval publishes the version to the dist-tag it was staged with. Staged versions don't expire, so reject any you don't want with `npm stage reject <stage-id>`.
-4. If the publish job fails before staging, re-run that job. Otherwise run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`. npm refuses to stage a version that is already staged or published.
+4. If the publish job fails, first check whether the version was staged: `npm stage list @honeybadger-io/wizard`. If it's there, approve it as in step 3, because npm refuses to stage a version that is already staged or published. If it isn't, re-run the publish job, or run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`.
 
 The trusted publisher on npmjs.com allows only `npm stage publish`. Keep "Allow npm publish" and "Allow npm dist-tag" unchecked, so every release needs a maintainer's approval.
 
