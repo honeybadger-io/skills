@@ -88,13 +88,15 @@ jobs:
           npm ci
           npm test
           # npm refuses to stage a prerelease without --tag. Keep it off latest.
+          # A final version gets no --tag, so npm's implicit latest keeps its check
+          # against tagging a version older than the current latest.
           # The dist-tag is fixed when the version is staged, and applied on approval.
           version=${TAG#wizard/v}
           case "$version" in
-            *-*) dist_tag=next ;;
-            *) dist_tag=latest ;;
+            *-*) dist_tag=next; tag_args=(--tag next) ;;
+            *) dist_tag=latest; tag_args=() ;;
           esac
-          npm stage publish --tag "$dist_tag" | tee "$RUNNER_TEMP/stage.log"
+          npm stage publish "${tag_args[@]}" | tee "$RUNNER_TEMP/stage.log"
           stage_id=$(grep -o 'staged with id [^)]*' "$RUNNER_TEMP/stage.log" | cut -d' ' -f4 || true)
           approve="npm stage approve ${stage_id:-<stage-id>}"
           printf '%s\n' \
