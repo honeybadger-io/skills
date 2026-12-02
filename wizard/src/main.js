@@ -6,6 +6,7 @@ import * as p from "@clack/prompts";
 import spawn from "cross-spawn";
 import {
   AGENTS,
+  MARKETPLACE,
   PROMPT,
   findAgent,
   piSource,
@@ -19,6 +20,7 @@ import {
   ampHasServer,
   ampWriteMeta,
   codexConfigHasComments,
+  commandEnv,
   copilotDisablesHoneybadger,
   findBin,
   homePath,
@@ -432,7 +434,8 @@ async function marketplaces(bin) {
 async function findPlugin(id) {
   const [args, parse] = {
     claude: [["plugin", "list", "--json"], parseClaudePlugins],
-    codex: [["plugin", "list", "--json"], parseCodexPlugins],
+    // Without --marketplace, Codex also downloads OpenAI's plugin catalog when its copy is over 3 hours old.
+    codex: [["plugin", "list", "--marketplace", MARKETPLACE, "--json"], parseCodexPlugins],
     copilot: [["plugin", "list", "--json"], parseCopilotPlugins],
     pi: [["list"], (stdout) => parsePiPackages(stdout, piSource())],
   }[id];
@@ -444,13 +447,17 @@ async function findPlugin(id) {
 // network for minutes.
 const CHECK_TIMEOUT = 15_000;
 
+// Settings that keep a check off the network. Claude Code otherwise contacts api.anthropic.com on each run.
+const CHECK_ENV = { claude: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" } };
+
 /**
  * A command's stdout, or undefined if it fails. A check that takes longer than CHECK_TIMEOUT gets one more
  * try: the slow runs seen so far were rare, and a missing answer can send the plan down the wrong path.
  */
 async function output(bin, args) {
-  let result = await exec(bin, args, { timeout: CHECK_TIMEOUT });
-  if (result.error?.code === "ETIMEDOUT") result = await exec(bin, args, { timeout: CHECK_TIMEOUT });
+  const options = { timeout: CHECK_TIMEOUT, env: commandEnv(bin, CHECK_ENV[bin]) };
+  let result = await exec(bin, args, options);
+  if (result.error?.code === "ETIMEDOUT") result = await exec(bin, args, options);
   return result.status === 0 ? result.stdout : undefined;
 }
 
