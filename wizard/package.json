@@ -30,6 +30,9 @@
   "engines": {
     "node": ">=22.20"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "start": "node bin/wizard.js",
     "test": "node --test"

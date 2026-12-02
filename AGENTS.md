@@ -18,7 +18,7 @@ scripts/validate.py             # Lint for skills and manifests (runs in CI)
 scripts/bump.py                 # Sets the version in all four versioned manifests
 scripts/build_claude_directory.py  # Builds the claude-directory branch for Anthropic's plugin directory
 evals/                          # claude plugin eval suite: mock Honeybadger server + fixture app
-wizard/                         # npx @honeybadger-io/wizard: installs the skills + MCP server, offers to start the agent
+wizard/                         # npx @honeybadger-io/wizard: installs the skills + MCP server, offers to start the agent (released by release-please)
 ```
 
 ## Writing skills
@@ -48,6 +48,25 @@ To release:
 3. The workflow fails unless the tag matches the manifests, then commits the new build to `claude-directory`. The directory scans it, and a reviewer publishes it.
 
 To see what the directory gets, run `python3 scripts/build_claude_directory.py <empty-dir>`.
+
+### Releasing the wizard
+
+release-please releases `@honeybadger-io/wizard`, from `release-please-config.json` and `.release-please-manifest.json`. Don't bump `wizard/package.json` or edit `wizard/CHANGELOG.md` by hand.
+
+1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat`, `fix` or `perf` commit that touches `wizard/` makes release-please open or update a release PR. Other commit types don't.
+2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and publishes to npm through trusted publishing. There is no npm token.
+3. If the publish job fails, re-run that job. Otherwise run it from the tag: `gh workflow run wizard-release.yml --ref wizard/vX.Y.Z`.
+
+Release candidates and betas (`X.Y.Z-rc.N`, `X.Y.Z-beta.N`) publish to the `next` dist-tag instead of `latest`. While the wizard is below 1.0, `prerelease: true` marks every wizard GitHub release as a pre-release, so none takes "Latest" from the plugin.
+
+`release-as` in `release-please-config.json` sets the version of the next wizard release PR. release-please opens that PR only when a `feat`, `fix` or `perf` commit under `wizard/` has landed since the last release. While `release-as` names a version that has shipped, the next such commit opens a release PR for that same version.
+
+1. To cut a release candidate, set `release-as` for the `wizard` package (for example `0.1.0-rc.2`).
+2. Right after each release candidate ships, set `release-as` to the next version you intend to release: the next RC, or the final version (for example `0.1.0`). Do it before any more `feat`, `fix` or `perf` commits land under `wizard/`.
+3. Keep `release-as` for the final release. Without it, a bump keeps the suffix (`0.1.0-rc.1` plus a `fix` gives `0.1.1-rc.1`).
+4. After the final release ships, remove `release-as`.
+
+Wizard versions are separate from the plugin's. `scripts/bump.py` and `v*` tags are for the plugin only.
 
 ## Commits
 

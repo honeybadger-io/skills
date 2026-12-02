@@ -1,0 +1,88 @@
+name: Release wizard
+
+# After Validate passes on main, release-please opens or updates the wizard's
+# release PR. Merging that PR tags wizard/vX.Y.Z and creates the GitHub release,
+# then the publish job publishes @honeybadger-io/wizard to npm through trusted
+# publishing. npm trusts this file by name, so keep every publish step in it.
+#
+# If publishing fails, re-run the failed publish job. It keeps the release job's
+# tag. Otherwise run it from the tag: gh workflow run wizard-release.yml --ref wizard/vX.Y.Z
+
+on:
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: # run from a wizard/vX.Y.Z tag to publish it
+
+concurrency: wizard-release
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs['wizard--release_created'] }}
+      tag: ${{ steps.release.outputs['wizard--tag_name'] }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+
+  publish:
+    needs: release
+    if: ${{ !failure() && !cancelled() && (needs.release.outputs.created == 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing
+    env:
+      TAG: ${{ needs.release.outputs.tag || github.ref_name }}
+    steps:
+      - name: Check the tag
+        run: |
+          if [[ ! "$TAG" =~ ^wizard/v[0-9]+\.[0-9]+\.[0-9]+(-(rc|beta)\.[0-9]+)?$ ]]; then
+            echo "Not a wizard release tag: $TAG"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      # npm's provenance names GITHUB_SHA as the source, so it must be the tag's commit.
+      - name: Check the run started from the tag's commit
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "$TAG is not the commit this run started from. Publish it with:"
+            echo "  gh workflow run wizard-release.yml --ref $TAG"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish to npm
+        working-directory: wizard
+        run: |
+          name=$(node -p 'require("./package.json").name')
+          if [ "$name" != "@honeybadger-io/wizard" ]; then
+            echo "Refusing to publish $name: this workflow publishes only @honeybadger-io/wizard"
+            exit 1
+          fi
+          npm ci
+          npm test
+          # npm refuses to publish a prerelease without --tag. Keep it off latest.
+          case "${TAG#wizard/v}" in
+            *-*) npm publish --tag next ;;
+            *) npm publish ;;
+          esac
