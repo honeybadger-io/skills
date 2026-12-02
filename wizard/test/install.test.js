@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
 import { parse as parseJsonc } from "jsonc-parser";
 import {
-  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, repoSource, usesSharedFolder,
+  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, prompt, repoSource, usesSharedFolder,
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
@@ -120,6 +120,20 @@ test("EU points every agent at the EU server and never the US one", () => {
   assert.ok(steps.some((s) => s.cmd?.join(" ") === `claude plugin install ${PLUGIN} --config mcp_url=${MCP_URLS.eu}`));
   assert.equal(steps.find((s) => s.mcp).url, MCP_URLS.eu);
   assert.ok(steps.some((s) => s.cmd?.join(" ") === `amp mcp add honeybadger ${MCP_URLS.eu}`));
+});
+
+test("the launch prompt names the region and its MCP server", () => {
+  const us = prompt("us");
+  assert.match(us, /honeybadger-get-started/);
+  assert.match(us, /\bUS region\b/);
+  assert.match(us, /\bmcp\.honeybadger\.io\b/);
+  assert.doesNotMatch(us, /EU|eu-mcp/);
+
+  const eu = prompt("eu");
+  assert.match(eu, /honeybadger-get-started/);
+  assert.match(eu, /\bEU region\b/);
+  assert.match(eu, /\beu-mcp\.honeybadger\.io\b/);
+  assert.doesNotMatch(eu, /US|(?<!eu-)mcp\.honeybadger\.io/);
 });
 
 test("the plugin's mcp_url option allows exactly the wizard's two URLs, US by default", () => {

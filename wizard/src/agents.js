@@ -38,9 +38,17 @@ export const MARKETPLACE = "honeybadger";
 export const COPILOT_EU_SERVER = "honeybadger-eu";
 export const PLUGIN = `honeybadger@${MARKETPLACE}`;
 
-// Plain English instead of a slash command, so it works the same in every agent.
-export const PROMPT =
-  "Use the honeybadger-get-started skill to set up Honeybadger in this project.";
+/**
+ * What the wizard asks the agent. Plain English instead of a slash command, so it works the same in every agent.
+ * It names the region and its MCP server because an agent can have both a US and an EU server configured.
+ */
+export function prompt(region) {
+  const host = new URL(MCP_URLS[region]).host;
+  return (
+    "Use the honeybadger-get-started skill to set up Honeybadger in this project. " +
+    `My Honeybadger account is in the ${region.toUpperCase()} region, so use the Honeybadger MCP server at ${host}.`
+  );
+}
 
 /**
  * Agents the wizard can set up.

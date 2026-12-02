@@ -7,7 +7,7 @@ import spawn from "cross-spawn";
 import {
   AGENTS,
   MARKETPLACE,
-  PROMPT,
+  prompt,
   findAgent,
   piSource,
   plan,
@@ -287,7 +287,7 @@ async function wizard(argv) {
   }
 
   if (dryRun) {
-    showPrompt(agents, away);
+    showPrompt(agents, away, region);
     p.outro("Dry run: nothing was changed.");
     return 0;
   }
@@ -297,7 +297,7 @@ async function wizard(argv) {
   const pending = manual.length > 0 || skipped.length > 0;
   const agent = await pickLaunch(agents, { skip: args["no-launch"], yes });
   if (!agent) {
-    showPrompt(agents, away);
+    showPrompt(agents, away, region);
     p.outro(pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.");
     return 0;
   }
@@ -305,7 +305,7 @@ async function wizard(argv) {
     `Starting ${agent.name}. When it asks, log in to Honeybadger in your browser.` +
       (pending ? " The steps above still need doing." : ""),
   );
-  const result = spawn.sync(agent.bin, agent.launch(PROMPT), { stdio: "inherit", cwd: project ? root : undefined });
+  const result = spawn.sync(agent.bin, agent.launch(prompt(region)), { stdio: "inherit", cwd: project ? root : undefined });
   return result.status ?? 1;
 }
 
@@ -333,15 +333,15 @@ async function pickLaunch(agents, { skip, yes }) {
   return launchable.find((a) => a.id === id);
 }
 
-/** How to start an agent. dir is where, if not the current directory. */
-function showPrompt(agents, dir) {
+/** How to start an agent. dir is where, if not the current directory. region is the account's. */
+function showPrompt(agents, dir, region) {
   const [agent] = agents;
   if (agents.length === 1 && agent.bin && agent.launch) {
     const cd = dir ? `cd ${quote(dir)} && ` : "";
-    p.note(`${cd}${agent.bin} ${agent.launch(PROMPT).map(quote).join(" ")}`, "Start your agent with");
+    p.note(`${cd}${agent.bin} ${agent.launch(prompt(region)).map(quote).join(" ")}`, "Start your agent with");
   } else {
     const names = list(agents, "disjunction");
-    p.note(PROMPT, `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
+    p.note(prompt(region), `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
   }
 }
 
@@ -357,9 +357,9 @@ function showWritten(root, written) {
 class NoTerminal extends Error {}
 
 /** Runs a prompt; returns undefined if the user cancels (Ctrl-C). */
-async function ask(prompt) {
+async function ask(question) {
   if (!process.stdin.isTTY) throw new NoTerminal();
-  const answer = await prompt();
+  const answer = await question();
   return p.isCancel(answer) ? undefined : answer;
 }
 
