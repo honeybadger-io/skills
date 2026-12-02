@@ -18,7 +18,7 @@ scripts/validate.py             # Lint for skills and manifests (runs in CI)
 scripts/bump.py                 # Sets the version in all four versioned manifests
 scripts/build_claude_directory.py  # Builds the claude-directory branch for Anthropic's plugin directory
 evals/                          # claude plugin eval suite: mock Honeybadger server + fixture app
-wizard/                         # npx @honeybadger-io/wizard: installs the skills + MCP server, offers to start the agent
+wizard/                         # npx @honeybadger-io/wizard: installs the skills + MCP server, offers to start the agent (released by release-please)
 ```
 
 ## Writing skills
@@ -47,6 +47,15 @@ To release:
 3. The workflow fails unless the tag matches the manifests, then commits the new build to `claude-directory`. The directory scans it, and a reviewer publishes it.
 
 To see what the directory gets, run `python3 scripts/build_claude_directory.py <empty-dir>`.
+
+### Releasing the wizard
+
+release-please releases `@honeybadger-io/wizard`, from `release-please-config.json` and `.release-please-manifest.json`. Don't bump `wizard/package.json` or edit `wizard/CHANGELOG.md` by hand.
+
+1. PR titles must be Conventional Commits (`check-pr-title.yml` checks them). A `feat` or `fix` commit that touches `wizard/` makes release-please open or update a release PR.
+2. Merge the release PR. After `Validate` passes on `main`, `.github/workflows/wizard-release.yml` tags `wizard/vX.Y.Z`, creates the GitHub release, and publishes to npm through trusted publishing. There is no npm token.
+
+Wizard versions are separate from the plugin's. `scripts/bump.py` and `v*` tags are for the plugin only.
 
 ## Commits
 

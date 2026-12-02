@@ -1,0 +1,51 @@
+name: Release wizard
+
+# After Validate passes on main, release-please opens or updates the wizard's
+# release PR. Merging that PR tags wizard/vX.Y.Z, creates the GitHub release, and
+# publishes @honeybadger-io/wizard to npm through trusted publishing. npm trusts
+# this file by name, so keep every publish step in it.
+
+on:
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+    branches: [main]
+
+concurrency: wizard-release
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write # npm trusted publishing
+
+jobs:
+  release:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+
+      - uses: actions/checkout@v4
+        if: ${{ steps.release.outputs['wizard--release_created'] }}
+        with:
+          ref: ${{ steps.release.outputs['wizard--tag_name'] }}
+
+      - uses: actions/setup-node@v4
+        if: ${{ steps.release.outputs['wizard--release_created'] }}
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish to npm
+        if: ${{ steps.release.outputs['wizard--release_created'] }}
+        working-directory: wizard
+        run: |
+          name=$(node -p 'require("./package.json").name')
+          if [ "$name" != "@honeybadger-io/wizard" ]; then
+            echo "Refusing to publish $name: this workflow publishes only @honeybadger-io/wizard"
+            exit 1
+          fi
+          npm ci
+          npm publish
