@@ -136,12 +136,17 @@ test("nextSteps tells the agent what was installed and what to do next", () => {
   assert.match(text, /follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\./);
   assert.ok(text.includes(`start a new session in this directory and enter: "${prompt("eu")}"`));
   assert.doesNotMatch(text, /Antigravity/);
-  assert.doesNotMatch(text, /weren't done/);
+  assert.doesNotMatch(text, /isn't finished|Show those steps|once the steps above are done/);
+  assert.match(text, /- Or ask the user to start a new session in this directory/);
 
   const project = nextSteps({ agents: "Codex and Pi", project: true, region: "us", dir: "~/app", pending: true, prompt: prompt("us") });
-  assert.match(project, /for Codex and Pi, for this project, in the US region\./);
-  assert.match(project, /new session in ~\/app and enter/);
-  assert.match(project, /Some steps above weren't done\. Show them to the user, or run the commands yourself\.$/);
+  // Steps left for the user: the setup isn't called installed
+  assert.equal(project.split("\n")[0],
+    "Honeybadger's setup for Codex and Pi, for this project, in the US region isn't finished: the wizard didn't do the steps printed above.");
+  assert.equal(project.split("\n")[3],
+    "- Show those steps to the user. Run one yourself only if it needs no login or other input from the user.");
+  assert.doesNotMatch(project, /are installed/);
+  assert.match(project, /- Or, once the steps above are done, ask the user to start a new session in ~\/app and enter/);
 });
 
 test("an agent missing flags gets them listed and exit 2, before anything runs", () => {
@@ -203,4 +208,13 @@ test("an agent run that sets up Antigravity CLI doesn't start it, and says how t
   assert.match(result.out, /installed for Antigravity CLI, for all projects, in the US region\./);
   assert.ok(result.out.includes("- In Antigravity CLI, type /mcp, select honeybadger and choose Authenticate to log in to Honeybadger."));
   assert.doesNotMatch(result.out, /Start your agent with/);
+});
+
+test("an agent run that leaves the install to the user doesn't say it's installed", () => {
+  // Claude Code isn't on the test PATH, so the wizard can only print its commands
+  const result = run(["--agent", "claude", "--region", "eu", "--scope", "global", "--yes"], { env: { CLAUDECODE: "1" } });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.out, /claude plugin install/);
+  assert.match(result.out, /Honeybadger's setup for Claude Code, for all projects, in the EU region isn't finished: the wizard didn't do the steps printed above\./);
+  assert.doesNotMatch(result.out, /are installed/);
 });

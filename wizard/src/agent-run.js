@@ -93,16 +93,20 @@ export function missingFlagsMessage(missing, { agent, tty = false, ids, names })
  * and logins are the lines for agents whose MCP login the user starts themselves.
  */
 export function nextSteps({ agents, project, region, dir, pending, prompt, logins = [] }) {
+  const where = `for ${agents}, for ${project ? "this project" : "all projects"}, in the ${region.toUpperCase()} region`;
   return [
-    `Honeybadger's skills and MCP server are installed for ${agents}, for ${project ? "this project" : "all projects"}, ` +
-      `in the ${region.toUpperCase()} region.`,
+    // Steps left for the user can be the whole install (an agent whose CLI isn't on PATH), so it isn't called done.
+    pending
+      ? `Honeybadger's setup ${where} isn't finished: the wizard didn't do the steps printed above.`
+      : `Honeybadger's skills and MCP server are installed ${where}.`,
     "",
     "Next steps:",
+    // Some of those steps open a browser login or need the user's agreement, so the agent shouldn't run those.
+    ...(pending ? ["- Show those steps to the user. Run one yourself only if it needs no login or other input from the user."] : []),
     "- New skills and MCP servers usually load only in a new session, so assume this session doesn't have them.",
     "- To set up Honeybadger in this app now, follow https://docs.honeybadger.io/agent-setup.md.",
-    `- Or ask the user to start a new session in ${dir ?? "this directory"} and enter: "${prompt}"`,
+    `- Or${pending ? ", once the steps above are done," : ""} ask the user to start a new session in ${dir ?? "this directory"} and enter: "${prompt}"`,
     "- The first time a session uses the MCP server, the user logs in to Honeybadger in their browser.",
     ...logins.map((line) => `- ${line}`),
-    ...(pending ? ["- Some steps above weren't done. Show them to the user, or run the commands yourself."] : []),
   ].join("\n");
 }
