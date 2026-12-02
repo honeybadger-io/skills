@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0-rc.2](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.1...wizard/v0.1.0-rc.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **wizard:** keep agent checks off the network and stop commands that hang ([#29](https://github.com/honeybadger-io/skills/issues/29)) ([ae798b3](https://github.com/honeybadger-io/skills/commit/ae798b3fc1188f60efe56650a4a3a08cf22f66e2))
+
 ## 0.1.0-rc.1 (2026-12-02)
 
 
