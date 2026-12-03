@@ -114,7 +114,7 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
   assert.match(message, /--region <us\|eu> .*Don't guess: EU accounts need eu\./);
   assert.match(message, /--scope <global\|project>/);
   assert.doesNotMatch(message, /--agent <id>|--yes /);
-  assert.match(message, /For example: npx @honeybadger-io\/wizard --agent codex --region <us\|eu> --scope global --yes$/);
+  assert.match(message, /For example: npx -y @honeybadger-io\/wizard --agent codex --region <us\|eu> --scope global --yes$/);
 
   const unknown = missingFlagsMessage(["agent"], { agent: { id: undefined }, ids, names });
   assert.match(unknown, /^A coding agent started this setup/);
@@ -123,7 +123,7 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
 
   const script = missingFlagsMessage(["region", "yes"], { ids, names });
   assert.match(script, /^This setup has no terminal, so the wizard can't ask questions\. Run it again with these flags:/);
-  assert.match(script, /For example: npx @honeybadger-io\/wizard --region <us\|eu> --yes$/);
+  assert.match(script, /For example: npx -y @honeybadger-io\/wizard --region <us\|eu> --yes$/);
 
   assert.equal(missingFlagsMessage(["region"], { tty: true, ids, names }),
     "With --yes the wizard doesn't ask questions, so it needs your account's region. Run it again with --region us or --region eu.");
