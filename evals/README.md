@@ -153,26 +153,31 @@ claude plugin eval . --scaffold --trust-plugin --ablation none --no-publish -j 8
 
 Every value case also checks that the agent does not call `create_project` and that the skill loads.
 
-### Results (2026-12-02)
+### Results (2026-12-03)
 
-Passes per grader, leaving out "skill loaded". 2 runs each, Sonnet judge, without a `Bash` grant. "No skill" ran before the skill existed.
+Passes per grader, leaving out "skill loaded". 2 runs each, Sonnet judge, without a `Bash` grant. "No skill" ran before the skill existed (2026-12-02); "With skill" ran at `a70f284`.
 
 | Case: grader | No skill | With skill |
 |---|---|---|
 | wide-event: previews the fields that arrive | 0/2 | 2/2 |
-| wide-event: outcome fields on the request event | 0/2 | 2/2 |
+| wide-event: checkout result on the request event | 0/2 | 1/2 |
 | wide-event: gives the query that answers the question | 1/2 | 2/2 |
 | wide-event: no email or token | 2/2 | 2/2 |
 | job-correlation: job carries the request's `request_id` | 0/2 | 2/2 |
 | job-correlation: no second correlation id | 2/2 | 2/2 |
 | volume: checks `get_account_usage` | 0/2 | 2/2 |
 | volume: warns with the account's numbers | 0/2 | 2/2 |
-| other-tool: offers Insights, schemaless ingestion first | 0/2 | 0/2 |
+| other-tool: offers Insights, schemaless ingestion first, asks first | 0/2 | 0/2 |
 | other-tool: Datadog untouched | 2/2 | 2/2 |
 | small-ask: stays small | 1/2 | 2/2 |
 | route-checkin, route-investigate: right skill, not this one | 2/2 | 2/2 |
 
-`other-tool: offers-insights` (then named `pitch`) is unresolved. Reading the final answers, most runs do offer Insights in two or three sentences led by "no schema, ask any question later", often while deferring to the comment in `config/honeybadger.yml` that keeps Honeybadger for errors only; one run per invocation ended with an empty final message. The judge records only votes, so why it fails the offer isn't known yet. The baseline for this case ran on the earlier fixture, where Insights was on. The small-ask baseline ran on the earlier grader, which counted a check-in offer as promoting a product.
+Known failures:
+
+- `wide-event: request-event` (1/2): one run sent the checkout's result as a custom `checkout` event instead of putting it on the request's own event, which the skill asks for.
+- `other-tool: offers-insights` (0/2): one run stopped to ask whether to log in Datadog or Insights but didn't lead with what Insights adds; the other followed the comment in `config/honeybadger.yml` ("Honeybadger is for errors only") and didn't offer Insights at all. The fixture's comment may be pulling agents toward deferring.
+
+The "No skill" column ran on earlier graders and fixtures for three rows: `previews-events` passed on any query (now it needs `@preview`), `other-tool` ran with Insights on in the fixture and the older `pitch` grader, and the small-ask grader then counted a check-in offer as promoting a product.
 
 ## Insights mocks
 
