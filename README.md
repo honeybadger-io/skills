@@ -8,15 +8,15 @@ Works with Claude Code, Codex, GitHub Copilot CLI, Cursor, and any agent that su
 
 ### Wizard
 
-Run this in your app's directory:
+The quickest way to set up Honeybadger with your coding agent. Run this in your app's directory:
 
 ```
 npx @honeybadger-io/wizard
 ```
 
-It installs the skills and MCP server for the coding agents it finds (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, Amp, and Pi), then offers to start one to add Honeybadger to the app. See [wizard/](wizard/) for what it changes. It asks for your Honeybadger region, US or EU. To set up one project instead of your user config, pass `--scope project` or pick **This project only**: the skills and MCP config go in the repo, for you to commit.
+It asks which Honeybadger region your account is in (US or EU), which agents to set up, and whether to set them up for all your projects or just this one. Then it installs the Honeybadger skills and MCP server for each agent, and offers to start one to add Honeybadger to your app.
 
-Codex, Copilot and Pi get the plugins below. If you also set up an agent that needs `~/.agents/skills`, such as Cursor, the wizard puts all of them on that folder and removes their plugins, which would load the skills twice.
+It works with Claude Code, Codex, Cursor, OpenCode, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, Amp and Pi. See [wizard/](wizard/) for exactly what it changes.
 
 ### Claude Code
 
