@@ -50,7 +50,7 @@ const HELP = `Set up Honeybadger with your coding agent.
 Installs the Honeybadger skills and MCP server for your coding agents, then
 starts one to add Honeybadger to the app in this directory.
 
-Usage: npx @honeybadger-io/wizard [options]
+Usage: npx @honeybadger-io/wizard@latest [options]
 
 Options:
   --agent <id>       Agent to set up; repeat for more than one (default: ask)

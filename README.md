@@ -11,7 +11,7 @@ Works with Claude Code, Codex, GitHub Copilot CLI, Cursor, and any agent that su
 The quickest way to set up Honeybadger with your coding agent. Run this in your app's directory:
 
 ```
-npx @honeybadger-io/wizard
+npx @honeybadger-io/wizard@latest
 ```
 
 It asks which Honeybadger region your account is in (US or EU), which agents to set up, and whether to set them up for all your projects or just this one. Then it installs the Honeybadger skills and MCP server for each agent, and offers to start one to add Honeybadger to your app.
