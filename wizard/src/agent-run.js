@@ -76,14 +76,14 @@ export function missingFlagsMessage(missing, { agent, tty = false, ids, names })
     return [
       "This setup has no terminal, so the wizard can't ask questions. Run it again with these flags:",
       ...missing.map((flag) => lines[flag]),
-      "For example: npx @honeybadger-io/wizard --region <us|eu> --yes",
+      "For example: npx -y @honeybadger-io/wizard --region <us|eu> --yes",
     ].join("\n");
   }
   const who = agent.id ? names[agent.id] : "A coding agent";
   return [
     `${who} started this setup, so the wizard can't ask questions. Ask the user, then run it again with these flags:`,
     ...missing.map((flag) => lines[flag]),
-    `For example: npx @honeybadger-io/wizard --agent ${agent.id ?? "<id>"} --region <us|eu> --scope global --yes`,
+    `For example: npx -y @honeybadger-io/wizard --agent ${agent.id ?? "<id>"} --region <us|eu> --scope global --yes`,
   ].join("\n");
 }
 

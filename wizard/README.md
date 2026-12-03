@@ -65,15 +65,17 @@ npx @honeybadger-io/wizard --dry-run
 In a script or CI, pass `--yes` and `--region` to skip every question. The wizard needs `--region` whenever it can't ask, because a wrong region is hard to notice. In CI (when `CI` is set) or with no terminal, it installs everything but doesn't start an agent, which would hang the job.
 
 ```
-npx @honeybadger-io/wizard --yes --agent claude --region eu --no-launch
+npx -y @honeybadger-io/wizard --yes --agent claude --region eu --no-launch
 ```
 
 ### When a coding agent runs it
 
 A coding agent can run the wizard to install the skills and MCP server for its later sessions. The wizard knows an agent started it from the variables agents set in the commands they run, such as `CLAUDECODE` for Claude Code. Then it asks nothing and never starts another agent. It needs `--agent`, `--region`, `--scope` and `--yes`, and if any are missing it lists them and exits with code 2, so the agent can ask the user. At the end it tells the agent what to do next. New skills and MCP servers usually load only in a new session.
 
+The agent should run it with `npx -y`, because npx asks before it installs the package, and the agent can't answer.
+
 ```
-npx @honeybadger-io/wizard --agent claude --region eu --scope global --yes
+npx -y @honeybadger-io/wizard --agent claude --region eu --scope global --yes
 ```
 
 ## What it installs
