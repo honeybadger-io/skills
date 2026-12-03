@@ -7,8 +7,7 @@
       "component": "wizard",
       "include-component-in-tag": true,
       "bump-minor-pre-major": true,
-      "prerelease": true,
-      "release-as": "0.1.0"
+      "prerelease": true
     }
   }
 }
