@@ -1,6 +1,6 @@
 {
   "name": "@honeybadger-io/wizard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Set up Honeybadger with your coding agent: installs the Honeybadger skills and MCP server, then starts the agent to add Honeybadger to your app",
   "keywords": [
     "honeybadger",

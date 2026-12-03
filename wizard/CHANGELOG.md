@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0...wizard/v0.1.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **wizard:** show the npx command with [@latest](https://github.com/latest) ([#47](https://github.com/honeybadger-io/skills/issues/47)) ([1a8ed65](https://github.com/honeybadger-io/skills/commit/1a8ed652746ab7483c5bc612fae69584da7dfb8a))
+
 ## [0.1.0](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.3...wizard/v0.1.0) (2026-12-03)
 
 
