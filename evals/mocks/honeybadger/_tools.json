@@ -920,6 +920,15 @@
           "dashboard_id"
         ]
       }
+    },
+    {
+      "name": "get_account_usage",
+      "description": "Usage against the account's plan quotas. Errors count per billing period, Insights bytes per UTC day. Monitor caps are separate (uptime_limit, check_ins_limit) or pooled (monitors_limit). uptime_limit may be per project; uptime_consumed is account-wide. A null limit means no cap; 0 is a real cap.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   ]
 }

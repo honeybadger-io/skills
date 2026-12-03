@@ -264,3 +264,144 @@ EOF
   git add -A
   commit "2026-10-04T15:40:00Z" -m "Validate postal codes on saved addresses"
 }
+
+# Add guest and customer checkout to the shop app (call after make_shop):
+# OrdersController#create charges the card through PaymentGateway and enqueues
+# OrderConfirmationWorker (Sidekiq). ApplicationController already puts the
+# signed-in customer's id in Honeybadger's event context, matching the
+# `user_id` the query_insights fact sheet reports on request events. The
+# instr-* cases use it.
+add_shop_checkout() {
+  mkdir -p app/controllers app/services app/workers
+  cat >> Gemfile <<'EOF'
+gem "sidekiq", "~> 7.0"
+EOF
+  cat > app/controllers/application_controller.rb <<'EOF'
+class ApplicationController < ActionController::Base
+  before_action :set_honeybadger_event_context
+
+  private
+
+  def current_customer
+    @current_customer ||= Customer.find_by(id: session[:customer_id])
+  end
+
+  def set_honeybadger_event_context
+    Honeybadger.event_context(user_id: current_customer&.id)
+  end
+end
+EOF
+  cat > app/controllers/orders_controller.rb <<'EOF'
+class OrdersController < ApplicationController
+  def show
+    @order = Order.find(params[:id])
+    @customer_name = @order.customer_name
+  end
+
+  def index
+    page = Integer(params[:page] || 1)
+    @orders = Order.order(created_at: :desc).page(page)
+  end
+
+  # Checkout. Guests have no customer; they give an email instead.
+  def create
+    @order = Order.new(order_params.merge(customer: current_customer))
+    unless @order.save
+      render :new, status: :unprocessable_entity
+      return
+    end
+
+    charge = PaymentGateway.charge(amount: @order.total, token: params[:payment_token])
+    if charge.success?
+      @order.update!(status: "paid", charge_id: charge.id)
+      OrderConfirmationWorker.perform_async(@order.id)
+      redirect_to order_path(@order)
+    else
+      @order.update!(status: "payment_failed")
+      flash.now[:alert] = charge.error_message
+      render :new, status: :unprocessable_entity
+    end
+  end
+
+  private
+
+  def order_params
+    params.require(:order).permit(:email, :guest, line_items_attributes: [:product_id, :quantity])
+  end
+end
+EOF
+  cat > app/services/payment_gateway.rb <<'EOF'
+# Thin client for the card processor. Raises Faraday::TimeoutError when the
+# processor doesn't answer within 10 seconds.
+class PaymentGateway
+  Result = Struct.new(:success?, :id, :error_code, :error_message, keyword_init: true)
+
+  def self.charge(amount:, token:)
+    response = connection.post("/v1/charges", { amount: (amount * 100).round, currency: "usd", source: token })
+    body = response.body
+    if response.status == 200
+      Result.new(success?: true, id: body["id"])
+    else
+      Result.new(success?: false, error_code: body["code"], error_message: body["message"])
+    end
+  end
+
+  def self.connection
+    Faraday.new(url: "https://payments.example", request: { timeout: 10 }) do |f|
+      f.request :json
+      f.response :json
+      f.headers["Authorization"] = "Bearer #{ENV.fetch("PAYMENTS_SECRET")}"
+    end
+  end
+end
+EOF
+  cat > app/workers/order_confirmation_worker.rb <<'EOF'
+class OrderConfirmationWorker
+  include Sidekiq::Job
+
+  def perform(order_id)
+    order = Order.find(order_id)
+    OrderMailer.confirmation(order).deliver_now
+  end
+end
+EOF
+  git add -A
+  commit "2026-09-28T14:00:00Z" -m "Add checkout with card payments and confirmation emails"
+}
+
+# Add Datadog to the shop app (call after add_shop_checkout): tracing, and
+# JSON request logs that the Datadog agent ships. Honeybadger stays for
+# errors only (Insights turned off). The instr-other-tool case uses it.
+add_shop_datadog() {
+  mkdir -p config/initializers config/environments
+  cat >> Gemfile <<'EOF'
+gem "datadog", "~> 2.0"
+gem "lograge", "~> 0.14"
+EOF
+  cat > config/initializers/datadog.rb <<'EOF'
+Datadog.configure do |c|
+  c.service = "shop"
+  c.env = Rails.env
+  c.tracing.instrument :rails
+  c.tracing.instrument :sidekiq
+  c.tracing.instrument :faraday
+end
+EOF
+  cat > config/honeybadger.yml <<'EOF'
+---
+# The API key comes from the environment. Honeybadger is for errors only;
+# logs and traces go to Datadog.
+insights:
+  enabled: false
+EOF
+  cat > config/environments/production.rb <<'EOF'
+Rails.application.configure do
+  # Request logs go to stdout as JSON; the Datadog agent ships them.
+  config.lograge.enabled = true
+  config.lograge.formatter = Lograge::Formatters::Json.new
+  config.logger = ActiveSupport::Logger.new($stdout)
+end
+EOF
+  git add -A
+  commit "2026-09-29T10:00:00Z" -m "Send traces and request logs to Datadog"
+}

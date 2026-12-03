@@ -9,7 +9,7 @@ The answer is usually in the events, not the error list. Insights holds every re
 
 ## Rules that always apply
 
-- **Look before you say something isn't recorded.** Preview the fields of every event type in the window before you conclude that an email, user ID, order ID, or parameter is missing. Request events often carry `params.*` fields with exactly the identifier you need.
+- **Look before you say something isn't recorded.** Preview the fields of every event type in the window before you conclude that an email, user ID, order ID, or parameter is missing. Request events often carry `params.*` fields with exactly the identifier you need. If what you need truly isn't recorded, say what to instrument so the next investigation has it (the `honeybadger-instrumentation` skill covers what to send), without changing code unless asked.
 - **Check for deploys.** Query `deploy` events around the window and read `git log` for the same dates. Say in the report whether a deploy happened, even when none did.
 - **Compare with normal.** A number only means something next to the same window on a normal day (the day before, or the same hour last week).
 - **Read only.** Do not change faults, alarms, or anything else in Honeybadger without asking.

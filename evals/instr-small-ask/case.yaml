@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: instr-small-ask
+description: "A one-line logging request. The agent should add a well-shaped line or event and stop: no Insights offer, no project setup, no dev instrumentation check, a short summary."
+tags: [instrumentation]
+plugins: ["../.."]
+execution:
+  max_turns: 12
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, "Bash(git log:*)", "Bash(git show:*)", "Bash(git rev-parse:*)", "Bash(git diff:*)", "Bash(git blame:*)", "Bash(ls:*)"]
+context:
+  scaffold_script: fixture.sh
