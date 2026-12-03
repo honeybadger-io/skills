@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.0-rc.3](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.2...wizard/v0.1.0-rc.3) (2026-12-03)
+
+
+### Features
+
+* **wizard:** run safely when a coding agent starts the wizard ([#36](https://github.com/honeybadger-io/skills/issues/36)) ([e32fc59](https://github.com/honeybadger-io/skills/commit/e32fc5987cf19dadd4bf7c48c30f04129cb00d54))
+
+
+### Bug Fixes
+
+* **wizard:** name the region in the launch prompt and fix Antigravity CLI setup ([#35](https://github.com/honeybadger-io/skills/issues/35)) ([53b694f](https://github.com/honeybadger-io/skills/commit/53b694f8123da9f992c3f2a144245671fd18d0fd))
+
 ## [0.1.0-rc.2](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.1...wizard/v0.1.0-rc.2) (2026-12-02)
 
 
