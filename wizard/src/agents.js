@@ -38,9 +38,17 @@ export const MARKETPLACE = "honeybadger";
 export const COPILOT_EU_SERVER = "honeybadger-eu";
 export const PLUGIN = `honeybadger@${MARKETPLACE}`;
 
-// Plain English instead of a slash command, so it works the same in every agent.
-export const PROMPT =
-  "Use the honeybadger-get-started skill to set up Honeybadger in this project.";
+/**
+ * What the wizard asks the agent. Plain English instead of a slash command, so it works the same in every agent.
+ * It names the region and its MCP server because an agent can have both a US and an EU server configured.
+ */
+export function prompt(region) {
+  const host = new URL(MCP_URLS[region]).host;
+  return (
+    "Use the honeybadger-get-started skill to set up Honeybadger in this project. " +
+    `My Honeybadger account is in the ${region.toUpperCase()} region, so use the Honeybadger MCP server at ${host}.`
+  );
+}
 
 /**
  * Agents the wizard can set up.
@@ -48,8 +56,9 @@ export const PROMPT =
  *   bins     - CLI names to look for on PATH, in order
  *   skills   - the skills CLI's name for the agent
  *   mcp      - add-mcp's agent id, if add-mcp can register the MCP server
- *   launch   - args that start the agent interactively with a prompt; null if
- *              the wizard can't start it
+ *   launch   - (prompt, dir) => args that start the agent interactively with a
+ *              prompt in dir; null if the wizard can't start it
+ *   login    - the steps to log in to the MCP server in the agent, if it doesn't ask
  *   hint     - shown next to the agent in the picker
  *   listName - the name used mid-sentence, if different
  *   plugin   - true if the agent has a Honeybadger plugin the wizard can install
@@ -102,14 +111,16 @@ export const AGENTS = [
     launch: (prompt) => ["-i", prompt],
   },
   {
-    // Reads ~/.agents/skills since 1.5.16. add-mcp writes its global config only; see addMcpServer for the
-    // project's .agents/mcp_config.json.
+    // Reads ~/.agents/skills since 1.5.16. The wizard writes its MCP config itself; see addMcpServer.
     id: "antigravity",
     skills: "antigravity-cli",
     name: "Antigravity CLI",
     bins: ["agy"],
     mcp: "antigravity",
-    launch: (prompt) => ["-i", prompt],
+    // Without --add-dir the session can start with no active workspace, even in a trusted folder.
+    launch: (prompt, dir) => ["--add-dir", dir, "-i", prompt],
+    // agy has no login command and doesn't start the MCP server's sign-in itself.
+    login: "type /mcp, select honeybadger and choose Authenticate",
   },
   {
     id: "copilot",

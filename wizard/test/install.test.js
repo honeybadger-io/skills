@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { getAgentTypes } from "add-mcp";
 import { parse as parseJsonc } from "jsonc-parser";
 import {
-  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, repoSource, usesSharedFolder,
+  AGENTS, COPILOT_EU_SERVER, MCP_URLS, PLUGIN, REPO, SKILLS_CLI, findAgent, nodeAtLeast, piSource, plan, prompt, repoSource, usesSharedFolder,
 } from "../src/agents.js";
 import { banner, colorSupport } from "../src/banner.js";
 import { exec, execute, runStep, stopRunning } from "../src/execute.js";
@@ -120,6 +120,32 @@ test("EU points every agent at the EU server and never the US one", () => {
   assert.ok(steps.some((s) => s.cmd?.join(" ") === `claude plugin install ${PLUGIN} --config mcp_url=${MCP_URLS.eu}`));
   assert.equal(steps.find((s) => s.mcp).url, MCP_URLS.eu);
   assert.ok(steps.some((s) => s.cmd?.join(" ") === `amp mcp add honeybadger ${MCP_URLS.eu}`));
+});
+
+test("the launch prompt names the region and its MCP server", () => {
+  const us = prompt("us");
+  assert.match(us, /honeybadger-get-started/);
+  assert.match(us, /\bUS region\b/);
+  assert.match(us, /\bmcp\.honeybadger\.io\b/);
+  assert.doesNotMatch(us, /EU|eu-mcp/);
+
+  const eu = prompt("eu");
+  assert.match(eu, /honeybadger-get-started/);
+  assert.match(eu, /\bEU region\b/);
+  assert.match(eu, /\beu-mcp\.honeybadger\.io\b/);
+  assert.doesNotMatch(eu, /US|(?<!eu-)mcp\.honeybadger\.io/);
+});
+
+test("Antigravity CLI says how to log in to the MCP server, since it doesn't ask", () => {
+  const agent = AGENTS.find((a) => a.id === "antigravity");
+  assert.match(agent.login, /\/mcp/);
+  assert.match(agent.login, /Authenticate/);
+});
+
+test("agents that start with a prompt take it as the last argument", () => {
+  for (const agent of AGENTS.filter((a) => a.launch)) {
+    assert.equal(agent.launch("set it up", "/app").at(-1), "set it up", agent.id);
+  }
 });
 
 test("the plugin's mcp_url option allows exactly the wizard's two URLs, US by default", () => {
@@ -589,7 +615,8 @@ test("Antigravity CLI gets the skills in ~/.agents/skills and the MCP server in 
     ]);
     assert.deepEqual(mcpSteps(steps), [{ mcp: ["antigravity"], name: "honeybadger", url: MCP_URLS[region], remove: undefined }]);
   }
-  assert.deepEqual(findAgent("antigravity").launch("hi"), ["-i", "hi"]);
+  // Without --add-dir, agy can start with no active workspace.
+  assert.deepEqual(findAgent("antigravity").launch("hi", "/app"), ["--add-dir", "/app", "-i", "hi"]);
 });
 
 test("project scope gives Antigravity CLI .agents/skills and .agents/mcp_config.json", () => {
@@ -611,7 +638,7 @@ test("addMcpServer writes Antigravity's project config, keeping its other server
 
   // A new file
   assert.deepEqual(JSON.parse(run(MCP_URLS.eu)), [file]);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mcpServers: { honeybadger: { serverUrl: MCP_URLS.eu } } });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mcpServers: { honeybadger: { url: MCP_URLS.eu } } });
 
   // An existing file with comments and a trailing comma, which Antigravity accepts
   writeFileSync(file, `{\n  // team servers\n  "mcpServers": {\n    "other": { "command": "x" },\n    "honeybadger": { "serverUrl": "${MCP_URLS.eu}" },\n  },\n}\n`);
@@ -619,10 +646,46 @@ test("addMcpServer writes Antigravity's project config, keeping its other server
   const text = readFileSync(file, "utf8");
   assert.match(text, /\/\/ team servers/);
   assert.match(text, /"other": \{ "command": "x" \}/);
-  assert.match(text, new RegExp(`"serverUrl": "${MCP_URLS.us}"`));
+  assert.match(text, new RegExp(`"url": "${MCP_URLS.us}"`));
+  assert.doesNotMatch(text, /serverUrl/);
   assert.doesNotMatch(text, /eu-mcp/);
   // Nothing global: add-mcp's Antigravity config is in the home directory
   assert.ok(!existsSync(join(home, ".gemini")));
+});
+
+test("addMcpServer writes url, not serverUrl, to Antigravity's global config, and leaves other servers alone", () => {
+  const home = tmp();
+  const file = join(home, ".gemini", "config", "mcp_config.json");
+  const install = new URL("../src/install.js", import.meta.url).href;
+  const run = (url) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    const { addMcpServer } = await import(${JSON.stringify(install)});
+    try {
+      console.log(JSON.stringify(addMcpServer(["antigravity"], "honeybadger", ${JSON.stringify(url)})));
+    } catch (err) {
+      console.log(JSON.stringify({ error: err.message }));
+    }
+  `], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: "utf8" });
+
+  // No file yet
+  assert.deepEqual(JSON.parse(run(MCP_URLS.eu)), [file]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { mcpServers: { honeybadger: { url: MCP_URLS.eu } } });
+
+  // An entry add-mcp wrote with serverUrl, next to servers of other kinds
+  const other = { command: "npx", args: ["-y", "x"], env: { A: "1" } };
+  const remote = { serverUrl: "https://example.com/mcp", headers: { "X-Key": "k" } };
+  writeFileSync(file, JSON.stringify({ mcpServers: { other, remote, honeybadger: { serverUrl: MCP_URLS.eu } } }, null, 2));
+  run(MCP_URLS.eu);
+  const once = readFileSync(file, "utf8");
+  assert.deepEqual(JSON.parse(once).mcpServers, { other, remote, honeybadger: { url: MCP_URLS.eu } });
+
+  // Running again changes nothing
+  run(MCP_URLS.eu);
+  assert.equal(readFileSync(file, "utf8"), once);
+
+  // A file it can't read is left alone, and the error names it
+  writeFileSync(file, "{ not json");
+  assert.match(JSON.parse(run(MCP_URLS.eu)).error, /Couldn't update .*mcp_config\.json/);
+  assert.equal(readFileSync(file, "utf8"), "{ not json");
 });
 
 test("addMcpServer refuses an Antigravity project config it can't read, and leaves it alone", () => {
@@ -644,7 +707,7 @@ test("addMcpServer adds to any Antigravity project config Antigravity reads", ()
   const servers = (text) => parseJsonc(text.replace(/^﻿/, ""), [], { allowTrailingComma: true }).mcpServers;
   const cases = [
     // Empty, whitespace, or only a comment
-    ["", (t) => assert.equal(t, `{\n  "mcpServers": {\n    "honeybadger": {\n      "serverUrl": "${MCP_URLS.us}"\n    }\n  }\n}\n`)],
+    ["", (t) => assert.equal(t, `{\n  "mcpServers": {\n    "honeybadger": {\n      "url": "${MCP_URLS.us}"\n    }\n  }\n}\n`)],
     ["  \n", () => {}],
     ["// servers go here\n", (t) => assert.match(t, /^\/\/ servers go here\n\{/)],
     // Another server and no honeybadger entry yet
@@ -660,7 +723,7 @@ test("addMcpServer adds to any Antigravity project config Antigravity reads", ()
     writeFileSync(file, content);
     add();
     const text = readFileSync(file, "utf8");
-    assert.deepEqual(servers(text).honeybadger, { serverUrl: MCP_URLS.us }, JSON.stringify(content));
+    assert.deepEqual(servers(text).honeybadger, { url: MCP_URLS.us }, JSON.stringify(content));
     check(text);
   }
 });

@@ -13,8 +13,8 @@ import { MARKETPLACE, PLUGIN, REPO } from "./agents.js";
 export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
   const written = [];
   for (const agent of agents) {
-    const result = local && agent === "antigravity"
-      ? upsertAntigravityProjectServer(cwd, name, url)
+    const result = agent === "antigravity"
+      ? upsertAntigravityServer(antigravityConfig({ local, cwd }), name, url)
       : upsertServer(agent, name, { type: "http", url }, { local, cwd });
     if (!result.success) {
       // The paths already written, so the wizard can still list them
@@ -25,13 +25,18 @@ export function addMcpServer(agents, name, url, { local = false, cwd } = {}) {
   return written;
 }
 
+/** Antigravity CLI's MCP config: the project's .agents/mcp_config.json with local, else the global one. */
+export function antigravityConfig({ local = false, cwd } = {}) {
+  return local ? join(cwd, ".agents", "mcp_config.json") : join(homedir(), ".gemini", "config", "mcp_config.json");
+}
+
 /**
- * Adds or replaces a remote server in the project's .agents/mcp_config.json, which Antigravity CLI reads and
- * add-mcp doesn't write. The file may have comments and trailing commas, which the edit keeps, though adding
- * a server can reformat the mcpServers object around it. An existing entry is replaced whole, as add-mcp does.
+ * Adds or replaces a remote server in an Antigravity CLI mcp_config.json. The wizard writes these itself:
+ * add-mcp has no project config for Antigravity, and writes the key agy calls legacy, serverUrl, instead of url.
+ * The file may have comments and trailing commas, which the edit keeps, though adding a server can reformat
+ * the mcpServers object around it. An existing entry is replaced whole, as add-mcp does.
  */
-function upsertAntigravityProjectServer(cwd, name, url) {
-  const path = join(cwd, ".agents", "mcp_config.json");
+function upsertAntigravityServer(path, name, url) {
   try {
     const raw = existsSync(path) ? readFileSync(path, "utf8") : "";
     const bom = raw.startsWith("﻿") ? "﻿" : "";
@@ -49,7 +54,7 @@ function upsertAntigravityProjectServer(cwd, name, url) {
     if (errors.length > 0 || !isObject(parsed) || (servers !== undefined && !isObject(servers))) {
       return { success: false, path, error: "it isn't a JSON object with an mcpServers object" };
     }
-    const edits = modify(text, ["mcpServers", name], { serverUrl: url }, {
+    const edits = modify(text, ["mcpServers", name], { url }, {
       formattingOptions: { insertSpaces: true, tabSize: 2, eol },
     });
     const updated = applyEdits(text, edits);
