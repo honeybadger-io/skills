@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.3...wizard/v0.1.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **wizard:** tell agents to run the wizard with npx -y ([#39](https://github.com/honeybadger-io/skills/issues/39)) ([952292d](https://github.com/honeybadger-io/skills/commit/952292dbcf58f1d0c664564ff8fe3125b738415e))
+
 ## [0.1.0-rc.3](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.2...wizard/v0.1.0-rc.3) (2026-12-03)
 
 
