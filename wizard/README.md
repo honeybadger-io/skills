@@ -19,7 +19,7 @@ Don't have a Honeybadger account? Your agent will help you set one up.
 Run the wizard in your app's directory. You need Node 22.20 or later.
 
 ```
-npx @honeybadger-io/wizard
+npx @honeybadger-io/wizard@latest
 ```
 
 The wizard asks three questions:
@@ -39,7 +39,7 @@ Prefer to start the agent yourself? Say no, and the wizard prints the prompt to 
 To preview a run without changing anything:
 
 ```
-npx @honeybadger-io/wizard --dry-run
+npx @honeybadger-io/wizard@latest --dry-run
 ```
 
 ## Options
@@ -65,7 +65,7 @@ npx @honeybadger-io/wizard --dry-run
 In a script or CI, pass `--yes` and `--region` to skip every question. The wizard needs `--region` whenever it can't ask, because a wrong region is hard to notice. In CI (when `CI` is set) or with no terminal, it installs everything but doesn't start an agent, which would hang the job.
 
 ```
-npx -y @honeybadger-io/wizard --yes --agent claude --region eu --no-launch
+npx -y @honeybadger-io/wizard@latest --yes --agent claude --region eu --no-launch
 ```
 
 ### When a coding agent runs it
@@ -75,7 +75,7 @@ A coding agent can run the wizard to install the skills and MCP server for its l
 The agent should run it with `npx -y`, because npx asks before it installs the package, and the agent can't answer.
 
 ```
-npx -y @honeybadger-io/wizard --agent claude --region eu --scope global --yes
+npx -y @honeybadger-io/wizard@latest --agent claude --region eu --scope global --yes
 ```
 
 ## What it installs
