@@ -188,6 +188,19 @@ test("an agent missing flags gets them listed and exit 2, before anything runs",
   assert.doesNotMatch(result.stdout, /Honeybadger setup/);
 });
 
+test("the agent setup guide's wizard command prints a plan and installs nothing", () => {
+  // These flags mirror step 7 of https://docs.honeybadger.io/agent-setup.md (source: honeybadger-io/docs,
+  // src/data/agent-setup.md), which runs: npx -y @honeybadger-io/wizard@latest <these flags>
+  const result = run(["--dry-run", "--tools-only", "--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" } });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /^Honeybadger wizard \S+: what this run would do\n/);
+  assert.match(result.stdout, /Agents: Claude Code, which is running the wizard\./);
+  assert.match(result.stdout, /\nThen: nothing else\./);
+  assert.match(result.stdout, /Nothing was installed\.\n$/);
+  assert.ok(!existsSync(join(result.home, ".claude")), "changed Claude Code's config");
+  assert.ok(!existsSync(join(result.home, ".agents")), "installed the skills");
+});
+
 test("an agent with a terminal, like Codex, can't be asked either", () => {
   // stdin isn't a terminal in tests, but Codex's sign counts either way: see detectAgent's tests
   const result = run(["--region", "us"], { env: { CODEX_THREAD_ID: "x" } });
