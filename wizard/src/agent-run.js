@@ -61,16 +61,17 @@ export function missingFlags({ agents = [], region, scope, yes }, { agent, tty }
 
 /**
  * The error for missing flags. agent is detectAgent's result, tty whether stdin is a terminal, yes whether --yes
- * was given, and names maps agent ids to names.
+ * was given, given the flags that were (agents, region, scope), for the example, and names maps agent ids to names.
  */
-export function missingFlagsMessage(missing, { agent, tty = false, yes = false, ids, names }) {
+export function missingFlagsMessage(missing, { agent, tty = false, yes = false, given = {}, ids, names }) {
   const lines = {
     agent: `  --agent <id>               The agent to set up. Repeat it to set up more than one: ${ids.join(", ")}.`,
     region: "  --region <us|eu>           The region of the user's Honeybadger account. Don't guess: EU accounts need eu.",
     scope: "  --scope <global|project>   global sets it up for all the user's projects. project sets it up for this repository only.",
   };
   const flags = missing.length === 1 ? "this flag" : "these flags";
-  const example = [...(missing.includes("agent") ? ["--agent <id>"] : []), "--region <us|eu>", "--scope <global|project>", ...(yes ? ["--yes"] : [])].join(" ");
+  const agents = given.agents?.length > 0 ? given.agents.map((id) => `--agent ${id}`) : missing.includes("agent") ? ["--agent <id>"] : [];
+  const example = [...agents, `--region ${given.region ?? "<us|eu>"}`, `--scope ${given.scope ?? "<global|project>"}`, ...(yes ? ["--yes"] : [])].join(" ");
   const list = missing.map((flag) => lines[flag]);
   if (!agent && tty) {
     return [`With --yes the wizard doesn't ask questions, so it needs ${flags}:`, ...list,
@@ -86,8 +87,9 @@ export function missingFlagsMessage(missing, { agent, tty = false, yes = false, 
     ? [`It found signs of ${agent.ids.length === 2 ? "both " : ""}${new Intl.ListFormat("en").format(agent.ids.map((id) => names[id]))}.`]
     : [];
   return [
+    ...found,
     `${who} started the wizard, so it can't ask questions. Ask the user, then run it again with ${flags}:`,
-    ...found, ...list, ...plan,
+    ...list, ...plan,
     `For example: npx -y @honeybadger-io/wizard@latest ${example}`,
   ].join("\n");
 }

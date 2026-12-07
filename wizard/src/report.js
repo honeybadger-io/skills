@@ -33,16 +33,20 @@ const indent = (text, spaces) => text.split("\n").map((line) => `${" ".repeat(sp
 
 /**
  * What the user does after installing, as "  - " lines. detail: true includes each step's commands or config,
- * for a plan nobody sees the rest of the run of. you: true speaks to a person rather than about the user.
+ * for a plan nobody sees the rest of the run of. A step with a note always shows it, with its config, since the
+ * note says what to do first. you: true speaks to a person rather than about the user. restart is the line telling
+ * them to restart Claude Code, if it applies.
  */
-export function userSteps(manual, agents, { detail = false, you = false } = {}) {
+export function userSteps(manual, agents, { detail = false, you = false, restart } = {}) {
   const lines = manual.map((step) => {
+    if (step.note) return `  - ${step.title}. ${step.note}\n${indent(step.snippet, 6)}`;
     if (!detail) return `  - ${step.title} (${step.snippet ? "the config is" : "the commands are"} shown after installing)`;
     return step.snippet
       ? `  - ${step.title}:\n${indent(step.snippet, 6)}`
       : `  - ${step.title} by running:\n${indent(manualCommands(step), 6)}`;
   });
-  if (!you) lines.push("  - Log in to Honeybadger in their browser the first time a session uses the MCP server.");
+  if (restart) lines.push(`  - ${restart}`);
+  lines.push(`  - Log in to Honeybadger in ${you ? "your" : "their"} browser the first time a session uses the MCP server.`);
   for (const agent of agents.filter((a) => a.login)) lines.push(`  - In ${agent.name}, ${agent.login}.`);
   return lines;
 }
@@ -59,9 +63,9 @@ export function thenLine(next, { you = false, start } = {}) {
 }
 
 /** The installation summary's sections after the step list: what the user does afterwards, and what's next. */
-export function summaryExtras({ manual, agents, then }) {
-  const steps = userSteps(manual, agents, { you: true });
-  return [...(steps.length > 0 ? ["", "After installing, you need to:", ...steps] : []), "", then].join("\n");
+export function summaryExtras({ manual, agents, then, restart, you = true }) {
+  const steps = userSteps(manual, agents, { you, restart });
+  return [`After installing, ${you ? "you need" : "the user needs"} to:`, ...steps, "", then].join("\n");
 }
 
 /**
@@ -69,7 +73,7 @@ export function summaryExtras({ manual, agents, then }) {
  * --agent defaulted to the agent running the wizard, and command is the approved run's arguments, or undefined if
  * the wizard can't install anything itself.
  */
-export function planText({ version, agents, detected, scope, root, region, steps, notes = [], then, command, cwd }) {
+export function planText({ version, agents, detected, scope, root, region, steps, notes = [], then, command, cwd, restart }) {
   const auto = steps.filter((step) => step.cmd || step.mcp);
   const manual = steps.filter((step) => step.manual || step.snippet);
   const names = new Intl.ListFormat("en").format(agents.map((a) => a.listName ?? a.name));
@@ -86,7 +90,7 @@ export function planText({ version, agents, detected, scope, root, region, steps
   if (auto.length > 0) {
     lines.push("", "The wizard will run:", ...auto.map((step) => `  ${step.title}\n${indent(describe(step), 2)}`));
   }
-  lines.push("", "After installing, the user needs to:", ...userSteps(manual, agents, { detail: true }));
+  lines.push("", "After installing, the user needs to:", ...userSteps(manual, agents, { detail: true, restart }));
   if (notes.length > 0) lines.push("", "Notes:", ...notes.map((note) => `  ${note.replaceAll("\n", "\n  ")}`));
   lines.push("", then, "");
   if (command) {

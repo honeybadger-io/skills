@@ -129,7 +129,8 @@ async function wizard(argv) {
   const missing = missingFlags({ ...args, agents: requested }, { agent: runner, tty });
   if (missing.length > 0) {
     const names = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
-    console.error(missingFlagsMessage(missing, { agent: runner, tty, yes, ids: AGENTS.map((agent) => agent.id), names }));
+    const given = { agents: requested, region: args.region, scope: args.scope };
+    console.error(missingFlagsMessage(missing, { agent: runner, tty, yes, given, ids: AGENTS.map((agent) => agent.id), names }));
     return 2;
   }
   // A person at a terminal answers questions. Any other run got every answer as a flag.
@@ -200,7 +201,7 @@ async function wizard(argv) {
   // What happens after installing: "app" (add Honeybadger to this app), "tools" (--tools-only), or "noApp".
   // Outside an app there's nothing to add Honeybadger to: all projects just get the tools.
   const inApp = looksLikeApp(process.cwd(), root);
-  let next = !inApp ? "noApp" : toolsOnly ? "tools" : "app";
+  let next = toolsOnly ? "tools" : !inApp ? "noApp" : "app";
   if (!inApp && project && asking) {
     p.log.warn(`This doesn't look like an app directory. The wizard found no package.json, Gemfile or other app file in ${homePath(root)}.`);
     const go = await ask(() => p.confirm({ message: "Set up Honeybadger for this project anyway?", initialValue: false }));
@@ -210,16 +211,21 @@ async function wizard(argv) {
 
   // Notes for a plain plan, which shows them all together
   const notes = [];
-  // Only an agent adding Honeybadger to the app edits files here. A plan for a project also writes them.
-  const checkChanges = next === "app" && (asking || (plain && project));
+  // Files change here when an agent adds Honeybadger to the app, and in project scope, where the wizard writes
+  // them. A person is asked about the first; a plan notes both.
+  const checkChanges = (next === "app" && asking) || (plain && project);
   const changes = checkChanges ? uncommittedChanges() : [];
+  // A dry run only warns: it changes nothing, so there's nothing to stop.
+  const confirm = async (message) => dryRun || (await ask(() => p.confirm({ message, initialValue: false })));
   if (plain) {
     if (changes?.length > 0) {
-      notes.push("This repository has uncommitted changes, and the wizard will write files in it. The user may want to commit or stash them first.");
+      notes.push(next === "app"
+        ? "This repository has uncommitted changes. The wizard will write files in it, and adding Honeybadger to this app will edit more. The user may want to commit or stash them first."
+        : "This repository has uncommitted changes, and the wizard will write files in it. The user may want to commit or stash them first.");
     }
   } else if (changes === null) {
     p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
-    const go = await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
+    const go = await confirm("Continue anyway?");
     if (!go) return stop("Commit or stash any changes, then run the wizard again.");
   } else if (changes.length > 0) {
     const shown = changes.slice(0, 10).join("\n");
@@ -227,7 +233,7 @@ async function wizard(argv) {
     p.log.warn(
       `You have uncommitted changes. Your agent will edit files here, so commit or stash them first to review its changes on their own.\n${shown}${more}`,
     );
-    const go = await ask(() => p.confirm({ message: "Continue anyway?", initialValue: false }));
+    const go = await confirm("Continue anyway?");
     if (!go) return stop("Commit or stash your changes, then run the wizard again.");
   }
 
@@ -272,6 +278,9 @@ async function wizard(argv) {
   // Steps for the user: commands to run, or MCP config to add
   const manual = steps.filter((step) => step.manual || step.snippet);
   const auto = steps.filter((step) => step.cmd || step.mcp);
+  const restart = claude && claudeServer
+    ? `If Claude Code is already open, restart it to load ${project ? "the project's" : "the plugin's"} MCP server.`
+    : undefined;
 
   if (plain) {
     const command = auto.length === 0 ? undefined : [
@@ -279,17 +288,18 @@ async function wizard(argv) {
       "--region", region, "--scope", scope, ...(toolsOnly ? ["--tools-only"] : []), "--yes",
     ];
     console.log(planText({
-      version, agents, detected, scope, root, region, steps, notes: [...infos, ...notes], then: thenLine(next), command, cwd: process.cwd(),
+      version, agents, detected, scope, root, region, steps, notes: [...infos, ...notes], then: thenLine(next), command, cwd: process.cwd(), restart,
     }));
     return 0;
   }
 
   for (const info of infos) p.log.info(info);
-  if (auto.length > 0) {
+  if (auto.length > 0 || manual.length > 0) {
     const then = thenLine(next, { you: !runner, start: startLine(agents, { yes }) });
-    const extras = `\n${runner ? `\n${then}` : summaryExtras({ manual, agents, then })}`;
-    p.note(auto.map((step) => `${step.title}\n${describe(step)}`).join("\n\n") + extras, project ? "Installation summary for this project" : "Installation summary");
-    if (!dryRun && asking) {
+    const extras = summaryExtras({ manual, agents, then, restart, you: !runner });
+    const body = [...auto.map((step) => `${step.title}\n${describe(step)}`), extras].join("\n\n");
+    p.note(body, project ? "Installation summary for this project" : "Installation summary");
+    if (!dryRun && asking && auto.length > 0) {
       const go = await ask(() => p.confirm({ message: "Proceed with installation?" }));
       if (!go) return stop();
     }
@@ -323,9 +333,7 @@ async function wizard(argv) {
       p.note(manualCommands(step), `${step.title} by running`);
     }
   }
-  if (claude && claudeServer && !dryRun) {
-    p.log.info(`If Claude Code is already open, restart it to load ${project ? "the project's" : "the plugin's"} MCP server.`);
-  }
+  if (restart && !dryRun) p.log.info(restart);
 
   // Steps the wizard left to the user: without them, an agent may not have the skills or the MCP server yet.
   const pending = manual.length > 0 || skipped.length > 0;
@@ -343,7 +351,7 @@ async function wizard(argv) {
     return 0;
   }
 
-  if (next === "noApp") {
+  if (next === "noApp" || (next === "tools" && !inApp)) {
     const again = "run the wizard again from the app's directory.";
     p.outro(pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to an app, ${again}` : `Honeybadger is installed. To add it to an app, ${again}`);
     return 0;

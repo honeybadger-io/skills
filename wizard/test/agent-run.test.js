@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AGENTS, prompt } from "../src/agents.js";
+import { planText, summaryExtras, userSteps } from "../src/report.js";
 import { AGENT_SIGNS, detectAgent, missingFlags, missingFlagsMessage, nextSteps } from "../src/agent-run.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hb-wizard-"));
@@ -130,7 +131,14 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
   assert.doesNotMatch(unknown, /found signs/);
 
   const two = missingFlagsMessage(["agent"], { agent: { id: undefined, ids: ["claude", "codex"] }, ids, names });
-  assert.equal(two.split("\n")[1], "It found signs of both Claude Code and Codex.");
+  assert.equal(two.split("\n")[0], "It found signs of both Claude Code and Codex.");
+  assert.match(two.split("\n")[1], /^A coding agent started the wizard/);
+
+  // The example keeps the values already given
+  const given = missingFlagsMessage(["region", "scope"], { agent: { id: undefined, ids: [] }, given: { agents: ["gemini", "codex"] }, ids, names });
+  assert.match(given, /For example: npx -y @honeybadger-io\/wizard@latest --agent gemini --agent codex --region <us\|eu> --scope <global\|project>$/);
+  const region = missingFlagsMessage(["scope"], { agent: { id: "claude", ids: ["claude"] }, given: { region: "eu" }, ids, names });
+  assert.match(region, /For example: npx -y @honeybadger-io\/wizard@latest --region eu --scope <global\|project>$/);
 
   // With --yes there's no plan, and the example keeps --yes
   const approved = missingFlagsMessage(["region"], { agent: { id: "claude", ids: ["claude"] }, yes: true, ids, names });
@@ -192,7 +200,7 @@ test("AI_AGENT alone, or two agents' signs, need --agent", () => {
   for (const env of [{ AI_AGENT: "x" }, { CLAUDECODE: "1", CODEX_THREAD_ID: "x" }]) {
     const result = run(["--region", "us", "--scope", "global"], { env });
     assert.equal(result.status, 2, JSON.stringify(env));
-    assert.match(result.stderr, /^A coding agent started the wizard/);
+    assert.match(result.stderr, /^(It found signs of both Claude Code and Codex\.\n)?A coding agent started the wizard/);
     assert.match(result.stderr, /--agent <id>  /);
   }
 });
@@ -257,10 +265,17 @@ test("a project plan shows its root and notes uncommitted changes", () => {
   const result = run(["--agent", "other", "--region", "us", "--scope", "project"]);
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /Scope: this project only \(.*app\)/);
-  assert.match(result.stdout, /Notes:\n  This repository has uncommitted changes, and the wizard will write files in it\./);
-  // --tools-only skips the check
+  assert.match(result.stdout, /Notes:\n  This repository has uncommitted changes\. The wizard will write files in it, and adding Honeybadger to this app will edit more\./);
+  // --tools-only writes the same files
   const tools = run(["--agent", "other", "--region", "us", "--scope", "project", "--tools-only"]);
-  assert.doesNotMatch(tools.stdout, /uncommitted/);
+  assert.match(tools.stdout, /Notes:\n  This repository has uncommitted changes, and the wizard will write files in it\. The user may want to commit or stash them first\./);
+});
+
+test("--tools-only outside an app gives --tools-only as the reason", () => {
+  const result = run(["--agent", "other", "--region", "us", "--scope", "global", "--tools-only"], { app: false });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /\nThen: nothing else\. To add Honeybadger to an app later/);
+  assert.doesNotMatch(result.stdout, /doesn't look like an app/);
 });
 
 test("an agent run installs, never starts an agent, and ends with the next steps", { skip: process.platform === "win32" }, () => {
@@ -326,4 +341,30 @@ test("an agent's --tools-only run, or one outside an app, says how to add Honeyb
     assert.match(result.out, /- To add Honeybadger to an app later, follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md in that app's directory\./);
     assert.doesNotMatch(result.out, /this app now|start a new session/);
   }
+});
+
+test("the user's steps show notes, the Claude Code restart, and logins, to either reader", () => {
+  const noted = { title: "Add the MCP server to Claude Code", snippet: "{}", note: "Move the servers first, then add this one:" };
+  const pi = { title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]] };
+  const agy = AGENTS.find((agent) => agent.id === "antigravity");
+  const restart = "If Claude Code is already open, restart it to load the plugin's MCP server.";
+  const theirs = userSteps([noted, pi], [agy], { detail: true, restart });
+  assert.deepEqual(theirs, [
+    "  - Add the MCP server to Claude Code. Move the servers first, then add this one:\n      {}",
+    "  - Log in to Honeybadger in Pi by running:\n      pi mcp login honeybadger",
+    `  - ${restart}`,
+    "  - Log in to Honeybadger in their browser the first time a session uses the MCP server.",
+    "  - In Antigravity CLI, type /mcp, select honeybadger and choose Authenticate.",
+  ]);
+  // A person's summary keeps the note, and leaves the rest for after installing
+  const yours = userSteps([noted, pi], [], { you: true, restart });
+  assert.equal(yours[0], theirs[0]);
+  assert.equal(yours[1], "  - Log in to Honeybadger in Pi (the commands are shown after installing)");
+  assert.equal(yours[3], "  - Log in to Honeybadger in your browser the first time a session uses the MCP server.");
+  // The summary has the user's steps even when the wizard runs nothing itself
+  assert.match(summaryExtras({ manual: [pi], agents: [], then: "Then: nothing else." }),
+    /^After installing, you need to:\n  - Log in to Honeybadger in Pi .*\n.*\n\nThen: nothing else\.$/);
+  const plan = planText({ version: "1.0.0", agents: [AGENTS[0]], scope: "global", region: "us", steps: [noted], then: "Then: x", restart, cwd: "/a" });
+  assert.ok(plan.includes(theirs[0]));
+  assert.ok(plan.includes(`  - ${restart}`));
 });
