@@ -1,0 +1,155 @@
+// A person's runs, in a pseudo-terminal: Python's pty module drives the wizard, sending each key once the prompt
+// it answers is on screen.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { AGENT_SIGNS } from "../src/agent-run.js";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "hb-wizard-tty-"));
+const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
+
+const DRIVER = String.raw`
+import json, os, pty, re, select, sys, time, fcntl, termios, struct
+spec = json.loads(sys.argv[1])
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(spec["cwd"])
+    os.execve(spec["argv"][0], spec["argv"], spec["env"])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
+raw = b""
+def text():
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw.decode(errors="replace"))
+def read(until, timeout):
+    global raw
+    end = time.time() + timeout
+    while time.time() < end:
+        if until and until():
+            return True
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                return False
+            if not chunk:
+                return False
+            raw += chunk
+    return False
+seen = 0
+for pattern, key in spec["steps"]:
+    def found():
+        global seen
+        m = re.compile(pattern).search(text(), seen)
+        if m:
+            seen = m.end()
+        return bool(m)
+    if not read(found, 30):
+        print(json.dumps({"out": text(), "status": None, "waiting": pattern}))
+        sys.exit(0)
+    if key:
+        time.sleep(0.2)
+        try:
+            os.write(fd, key.encode())
+        except OSError:
+            pass
+read(None, 30)
+_, status = os.waitpid(pid, 0)
+print(json.dumps({"out": text(), "status": os.waitstatus_to_exitcode(status)}))
+`;
+
+// Pseudo-terminals need Python and a system that has them; some sandboxes don't.
+const python = spawnSync("python3", ["-c", "import pty; pty.openpty()"]);
+const skip = process.platform === "win32" || python.status !== 0 ? "needs python3 and a pseudo-terminal" : false;
+
+/**
+ * Runs the wizard in a pseudo-terminal in a throwaway home. steps are [pattern, key] pairs. With app, cwd is a
+ * committed git repo with package.json. bin holds a stand-in npx and OpenCode, so a run can install and start one.
+ */
+function runTty(args, steps, { app = true, dirty = false } = {}) {
+  const home = tmp();
+  const cwd = join(home, "app");
+  mkdirSync(cwd);
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "node"));
+  const git = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
+  if (git) symlinkSync(git, join(bin, "git"));
+  writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\ntouch ${JSON.stringify(join(home, "started"))}\nexit 0\n`);
+  for (const name of ["npx", "opencode"]) chmodSync(join(bin, name), 0o755);
+  if (app) writeFileSync(join(cwd, "package.json"), "{}");
+  const gitEnv = { HOME: home, PATH: bin, GIT_CONFIG_NOSYSTEM: "1" };
+  spawnSync("git", ["init", "-q"], { cwd, env: gitEnv });
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-am", "init"],
+    { cwd, env: gitEnv });
+  if (app && !dirty) {
+    spawnSync("git", ["add", "-A"], { cwd, env: gitEnv });
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "app"], { cwd, env: gitEnv });
+  }
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !AGENT_SIGNS.includes(key) && key !== "CI")),
+    HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share"),
+    XDG_CACHE_HOME: join(home, ".cache"), PATH: bin, TERM: "xterm",
+  };
+  const spec = { cwd, argv: [process.execPath, wizard, ...args], env, steps };
+  const result = spawnSync("python3", ["-c", DRIVER, JSON.stringify(spec)], { encoding: "utf8", timeout: 120_000 });
+  assert.ok(result.stdout, `the pseudo-terminal driver failed:\n${result.stderr}`);
+  const parsed = JSON.parse(result.stdout);
+  assert.equal(parsed.waiting, undefined, `never saw ${parsed.waiting}:\n${parsed.out}`);
+  return { ...parsed, started: existsSync(join(home, "started")) };
+}
+
+const ENTER = "\r";
+const CTRL_C = "\x03";
+const QUESTIONS = [["Which Honeybadger region", ENTER], ["all your projects, or just this one", ENTER], ["Which agents should get Honeybadger", ENTER]];
+
+test("a person answers the questions and sees the summary before the confirm", { skip }, () => {
+  const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", CTRL_C]]);
+  assert.match(result.out, /Installation summary/);
+  assert.match(result.out, /Installing the Honeybadger skills for OpenCode/);
+  assert.match(result.out, /After installing, you need to:/);
+  assert.match(result.out, /- Log in to Honeybadger in your browser the first time a session uses the MCP server\./);
+  assert.match(result.out, /Then: add Honeybadger to this app\. The wizard offers to start OpenCode to do it\./);
+  assert.match(result.out, /Setup cancelled\./);
+  assert.ok(!result.started, "started OpenCode");
+});
+
+test("a person's --dry-run asks the questions, warns about uncommitted changes without asking, and installs nothing", { skip }, () => {
+  const result = runTty(["--dry-run"], [...QUESTIONS, ["Dry run: nothing was changed\\.", ""]], { dirty: true });
+  assert.match(result.out, /You have uncommitted changes\./);
+  assert.doesNotMatch(result.out, /Continue anyway\?|Proceed with installation\?/);
+  assert.match(result.out, /Start your agent with/);
+  assert.equal(result.status, 0);
+  assert.ok(!result.started, "started OpenCode");
+});
+
+test("a person's --tools-only run installs without offering to start an agent", { skip }, () => {
+  const result = runTty(["--tools-only"], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]]);
+  assert.match(result.out, /Then: nothing else\./);
+  assert.match(result.out, /Honeybadger is installed\. To add it to this app, run the wizard again without --tools-only\./);
+  assert.doesNotMatch(result.out, /Start OpenCode|uncommitted/);
+  assert.equal(result.status, 0);
+  assert.ok(!result.started, "started OpenCode");
+});
+
+test("outside an app, a person's global run installs and says to run the wizard from the app", { skip }, () => {
+  const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]], { app: false });
+  assert.doesNotMatch(result.out, /doesn't look like an app directory\.\n|Set up Honeybadger for this project anyway/);
+  assert.match(result.out, /Then: nothing else, because this doesn't look like an app directory\./);
+  assert.match(result.out, /Honeybadger is installed\. To add it to an app, run the wizard again from the app's directory\./);
+  assert.ok(!result.started, "started OpenCode");
+});
+
+test("a person's --dry-run --yes prints the plan to them", { skip }, () => {
+  const result = runTty(["--dry-run", "--yes", "--agent", "opencode", "--region", "us", "--scope", "global"], [["Nothing was installed\\.", ""]]);
+  assert.match(result.out, /After installing, you need to:/);
+  assert.match(result.out, /Then: add Honeybadger to this app\. The wizard starts OpenCode to do it\./);
+  assert.match(result.out, /To install it, run this in .*app:\r?\n  npx -y @honeybadger-io\/wizard@\S+ --agent opencode --region us --scope global --yes/);
+  assert.doesNotMatch(result.out, /Show the user/);
+  assert.ok(!result.started, "started OpenCode");
+});
