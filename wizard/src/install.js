@@ -312,11 +312,23 @@ export function ampWriteMeta(root, written) {
     .filter((path) => existsSync(join(root, path)));
 }
 
-/** True if dir looks like an app: a git repo or a common dependency manifest. */
-export function looksLikeProject(dir) {
-  const markers = [
-    ".git", "package.json", "Gemfile", "requirements.txt", "pyproject.toml",
-    "composer.json", "mix.exs", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
-  ];
-  return markers.some((marker) => existsSync(join(dir, marker)));
+// Files that mark an app, from the platforms the honeybadger-get-started skill detects. A bare .git isn't one:
+// dotfiles and notes are git repos too.
+const APP_FILES = [
+  "Gemfile", "config.ru", "package.json", "composer.json", "wp-config.php", "requirements.txt", "pyproject.toml",
+  "Pipfile", "uv.lock", "setup.py", "mix.exs", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
+  "Package.swift", "Podfile", "shard.yml", "deps.edn", "project.clj",
+];
+const APP_EXTENSIONS = [".gemspec", ".csproj", ".fsproj", ".sln", ".xcodeproj", ".xcworkspace"];
+
+/** True if any of dirs looks like an app: it has a dependency manifest or project file. */
+export function looksLikeApp(...dirs) {
+  return dirs.some((dir) => {
+    if (APP_FILES.some((file) => existsSync(join(dir, file)))) return true;
+    try {
+      return readdirSync(dir).some((name) => APP_EXTENSIONS.some((ext) => name.endsWith(ext)));
+    } catch {
+      return false;
+    }
+  });
 }
