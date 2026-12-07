@@ -545,10 +545,12 @@ test("a plugin agent without its CLI says why it uses ~/.agents/skills, and what
   const info = (agents) => plan(agents, "us", { env: {} }).find((s) => s.info)?.info;
   const pi = { ...findAgent("pi"), bin: undefined };
   assert.equal(info([...on("claude", "codex"), pi]),
-    "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.\n" +
+    "Pi isn't on the PATH, so the wizard can't install its plugin. It uses ~/.agents/skills instead.\n" +
     "Codex reads that folder too, so it skips the plugin to avoid loading the skills twice.");
   assert.equal(info([pi]),
-    "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.");
+    "Pi isn't on the PATH, so the wizard can't install its plugin. It uses ~/.agents/skills instead.");
+  assert.equal(info([{ ...findAgent("codex"), bin: undefined }, pi]),
+    "Codex and Pi aren't on the PATH, so the wizard can't install their plugins. They use ~/.agents/skills instead.");
   assert.equal(info(on("cursor")), undefined);
 });
 

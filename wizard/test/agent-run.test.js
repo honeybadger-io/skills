@@ -217,7 +217,7 @@ test("without a terminal or --yes, a run prints the plan and installs nothing", 
   assert.equal(result.status, 0, result.out);
   assert.equal(result.stderr, "");
   assert.match(result.stdout, /^Honeybadger wizard \d+\.\d+\.\d+\S*: what this run would do\n/);
-  assert.match(result.stdout, /\nAgents: your other agent\nScope: all projects\nRegion: EU\n/);
+  assert.match(result.stdout, /\nAgents: Other agent \(any agent that reads ~\/\.agents\/skills\)\nScope: all projects\nRegion: EU\n/);
   assert.match(result.stdout, /- Add the EU MCP server to your other agent:\n {6}\{/);
   assert.match(result.stdout, /\nThen: add Honeybadger to this app\. After installing, follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\.\n/);
   assert.match(result.stdout, /Nothing was installed\.\n$/);

@@ -83,7 +83,8 @@ export function summaryExtras({ manual, agents, then, restart, you = true }) {
 export function planText({ version, agents, detected, scope, root, region, steps, notes = [], then, command, cwd, restart, files, you = false }) {
   const auto = steps.filter((step) => step.cmd || step.mcp);
   const manual = steps.filter((step) => step.manual || step.snippet);
-  const names = new Intl.ListFormat("en").format(agents.map((a) => a.listName ?? a.name));
+  // The plan may be shown to anyone, so it doesn't say "your other agent".
+  const names = new Intl.ListFormat("en").format(agents.map((a) => (a.id === "other" ? `${a.name} (any agent that reads ~/.agents/skills)` : a.name)));
   const [agent] = agents;
   const who = you ? "you need" : "the user needs";
   const lines = [

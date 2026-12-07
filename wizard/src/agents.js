@@ -256,8 +256,8 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
     const needs = agents.filter((agent) => agent.skills && !agent.plugin);
     const why = [];
     if (noCli.length > 0) {
-      why.push(`${list(noCli)} ${one(noCli, "isn't", "aren't")} on your PATH, so we can't install ` +
-        `${one(noCli, "its plugin", "their plugins")}; defaulting to ~/.agents/skills.`);
+      why.push(`${list(noCli)} ${one(noCli, "isn't", "aren't")} on the PATH, so the wizard can't install ` +
+        `${one(noCli, "its plugin", "their plugins")}. ${one(noCli, "It uses", "They use")} ~/.agents/skills instead.`);
     }
     if (switched.length > 0) {
       const skip = `${one(switched, "it skips the plugin", "they skip their plugins")} to avoid loading`;
@@ -295,7 +295,7 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
   if (codexComments && (keeps || mcp.some((agent) => agent.id === "codex"))) {
     // add-mcp parses config.toml and writes it back. `codex mcp add` would keep most comments, but it also
     // starts a browser login and waits for it, which the wizard can't show.
-    steps.push({ info: "Codex's config.toml has comments. Adding the MCP server rewrites the file without them, so copy any you want to keep first." });
+    steps.push({ info: "Codex's config.toml has comments. Adding the MCP server rewrites the file without them, so copy any comments to keep first." });
   }
   if (mcp.length > 0) {
     steps.push({ title: `Adding ${server} to ${list(mcp)}`, mcp: mcp.map((agent) => agent.mcp), name: "honeybadger", url });
@@ -422,7 +422,7 @@ function projectSteps(agents, region, { root, cwd, state, env }) {
       ? "GitHub Copilot CLI also has the Honeybadger plugin and has turned off MCP servers named honeybadger, so it won't start the project's server."
       : plugin
         ? "GitHub Copilot CLI also has the Honeybadger plugin, whose MCP server is also named honeybadger, so Copilot uses it instead of the project's."
-        : "GitHub Copilot CLI has turned off MCP servers named honeybadger in your user settings, so it won't start the project's.";
+        : "GitHub Copilot CLI has turned off MCP servers named honeybadger in its user settings, so it won't start the project's.";
     const run = [...(plugin ? [`copilot plugin uninstall ${PLUGIN}`] : []), ...(off ? ["copilot mcp enable honeybadger"] : [])];
     steps.push({ info: `${why} To use the project's, run: ${run.join(" && ")}` });
   }
