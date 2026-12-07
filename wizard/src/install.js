@@ -87,6 +87,30 @@ export async function mcpServerNames(agents, { local = false, cwd } = {}) {
 }
 
 /**
+ * Each MCP agent's config file and the server names in it, as { [agent]: { path, servers } }, for the plan.
+ * Global, or the project's under cwd with local. servers is undefined if the file can't be read.
+ */
+export async function mcpConfigFiles(agents, { local = false, cwd } = {}) {
+  const ours = agents.filter((agent) => agent !== "antigravity");
+  const found = ours.length > 0 ? await listInstalledServers({ global: !local, cwd, agents: ours }) : [];
+  const files = Object.fromEntries(found.map((entry) => [entry.agentType, {
+    path: entry.configPath,
+    servers: entry.error ? undefined : entry.servers.map((server) => server.serverName),
+  }]));
+  if (agents.includes("antigravity")) {
+    const path = antigravityConfig({ local, cwd });
+    let servers = [];
+    try {
+      servers = Object.keys(parseJsonc(readFileSync(path, "utf8"), [], { allowTrailingComma: true })?.mcpServers ?? {});
+    } catch (err) {
+      if (err.code !== "ENOENT") servers = undefined;
+    }
+    files.antigravity = { path, servers };
+  }
+  return files;
+}
+
+/**
  * Names of the honeybadger-* skills in dirs. Uses the folder names, so it finds
  * skills from the skills CLI, a manual copy and symlinks, even broken ones.
  */

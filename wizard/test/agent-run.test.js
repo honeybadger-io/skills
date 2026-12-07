@@ -31,8 +31,7 @@ function toolsPath() {
 }
 
 /** Runs the wizard without a terminal, in a throwaway home and git repo. path holds stand-in CLIs. */
-function run(args, { env = {}, path, app = true } = {}) {
-  const home = tmp();
+function run(args, { env = {}, path, app = true, home = tmp() } = {}) {
   const cwd = join(home, "app");
   mkdirSync(cwd);
   spawnSync("git", ["init", "-q"], { cwd });
@@ -250,15 +249,54 @@ test("a plan the wizard can't install itself shows the steps and no command", ()
   // Claude Code isn't on the test PATH
   const result = run(["--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" } });
   assert.equal(result.status, 0, result.out);
-  assert.match(result.stdout, /- Install the Honeybadger plugin in Claude Code by running:\n {6}claude plugin marketplace add/);
-  assert.doesNotMatch(result.stdout, /The wizard will run:|npx -y @honeybadger-io/);
-  assert.match(result.stdout, /The wizard can't install anything for these agents itself\. Do the steps above instead\.\n\nNothing was installed\.\n$/);
+  assert.match(result.stdout, /\nTo install, the user needs to:\n  - Install the Honeybadger plugin in Claude Code by running:\n {6}claude plugin marketplace add/);
+  assert.doesNotMatch(result.stdout, /The wizard will run:|After installing, the user|npx -y @honeybadger-io/);
+  assert.match(result.stdout, /\nThe wizard can't install anything for Claude Code itself\. Show the user these steps\. Run one yourself only if they approve and it needs no login\.\n\nNothing was installed\.\n$/);
 });
 
 test("outside an app, the plan adds Honeybadger to nothing", () => {
   const result = run(["--agent", "other", "--region", "us", "--scope", "global"], { app: false });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /Then: nothing else, because this doesn't look like an app directory\. To add Honeybadger to an app later/);
+});
+
+test("a project plan outside an app says it still writes the project's files", () => {
+  const result = run(["--agent", "other", "--region", "us", "--scope", "project"], { app: false });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /Notes:\n(.*\n)*  This doesn't look like an app directory\. The wizard found no package\.json, Gemfile or other app file in .*app, but will still write the project's files there\./);
+  assert.match(result.stdout, /Then: nothing else, because this doesn't look like an app directory\./);
+});
+
+test("a script's plan says the approved command starts an agent in a terminal", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  writeFileSync(join(bin, "opencode"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(bin, "opencode"), 0o755);
+  const args = ["--agent", "opencode", "--region", "us", "--scope", "global"];
+  const result = run(args, { path: bin, env: { CI: "" } });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /\nThen: add Honeybadger to this app\. Run in a terminal, the command below starts OpenCode to do it\. Otherwise, follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\.\n/);
+  // Not when an agent runs it, which never starts another, or with --tools-only
+  for (const [extra, env] of [[[], { OPENCODE: "1", CI: "" }], [["--tools-only"], { CI: "" }]]) {
+    const other = run([...args, ...extra], { path: bin, env });
+    assert.doesNotMatch(other.stdout, /Run in a terminal/);
+  }
+});
+
+test("the plan names each MCP config file, and says when it replaces an entry", () => {
+  const home = tmp();
+  mkdirSync(join(home, ".cursor"));
+  writeFileSync(join(home, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { honeybadger: { url: "https://old" } } }));
+  const result = run(["--agent", "cursor", "--agent", "gemini", "--region", "eu", "--scope", "global"], { home });
+  assert.equal(result.status, 0, result.out);
+  assert.ok(result.stdout.includes([
+    "  Adding the EU MCP server to Cursor and Gemini CLI",
+    "    add-mcp: honeybadger = https://eu-mcp.honeybadger.io/mcp",
+    `      ${join("~", ".cursor", "mcp.json")} (replaces its honeybadger entry)`,
+    `      ${join("~", ".gemini", "settings.json")}`,
+  ].join("\n")), result.stdout);
+  // In a project, paths are relative to the root
+  const project = run(["--agent", "cursor", "--region", "us", "--scope", "project"]);
+  assert.match(project.stdout, /add-mcp: honeybadger = https:\/\/mcp\.honeybadger\.io\/mcp\n {6}\.cursor\/mcp\.json\n/);
 });
 
 test("a project plan shows its root and notes uncommitted changes", () => {

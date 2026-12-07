@@ -17,7 +17,7 @@ import { detectAgent, missingFlags, missingFlagsMessage, nextSteps } from "./age
 import { banner, colorSupport } from "./banner.js";
 import { exec, execute } from "./execute.js";
 import { progress } from "./progress.js";
-import { describe, manualCommands, planText, summaryExtras, thenLine } from "./report.js";
+import { GUIDE, describe, manualCommands, planText, summaryExtras, thenLine } from "./report.js";
 import {
   ampHasServer,
   ampWriteMeta,
@@ -30,6 +30,7 @@ import {
   honeybadgerSkillsIn,
   isCI,
   looksLikeApp,
+  mcpConfigFiles,
   mcpServerNames,
   parseCodexPlugins,
   parseCopilotPlugins,
@@ -278,17 +279,33 @@ async function wizard(argv) {
   // Steps for the user: commands to run, or MCP config to add
   const manual = steps.filter((step) => step.manual || step.snippet);
   const auto = steps.filter((step) => step.cmd || step.mcp);
+  // The config files add-mcp and the wizard write, shown as ~/... globally and relative to the root in a project
+  const mcpAgents = [...new Set(auto.filter((step) => step.mcp && !step.remove).flatMap((step) => step.mcp))];
+  const files = Object.fromEntries(Object.entries(await mcpConfigFiles(mcpAgents, { local: project, cwd: root }))
+    .map(([agent, file]) => [agent, { ...file, path: project ? projectPaths(root, [file.path])[0] : homePath(file.path) }]));
   const restart = claude && claudeServer
     ? `If Claude Code is already open, restart it to load ${project ? "the project's" : "the plugin's"} MCP server.`
     : undefined;
 
   if (plain) {
+    if (project && !inApp) {
+      notes.push(`This doesn't look like an app directory. The wizard found no package.json, Gemfile or other app file in ${homePath(root)}, but will still write the project's files there.`);
+    }
+    // A person at a terminal can get a plan too, with --dry-run --yes
+    const you = tty && !runner;
+    const found = launchable(agents);
     const command = auto.length === 0 ? undefined : [
       "npx", "-y", `@honeybadger-io/wizard@${version}`, ...agents.flatMap((agent) => ["--agent", agent.id]),
       "--region", region, "--scope", scope, ...(toolsOnly ? ["--tools-only"] : []), "--yes",
     ];
+    // Run in a terminal, the approved command starts an agent after installing, unless an agent runs it or in CI
+    const then = you
+      ? thenLine(next, { you, start: startLine(agents, { yes: true }) })
+      : next === "app" && !runner && command && found.length > 0 && !isCI()
+        ? `Then: add Honeybadger to this app. Run in a terminal, the command below starts ${found[0].name} to do it. Otherwise, follow ${GUIDE}.`
+        : thenLine(next);
     console.log(planText({
-      version, agents, detected, scope, root, region, steps, notes: [...infos, ...notes], then: thenLine(next), command, cwd: process.cwd(), restart,
+      version, agents, detected, scope, root, region, steps, notes: [...infos, ...notes], then, command, cwd: process.cwd(), restart, files, you,
     }));
     return 0;
   }
@@ -297,7 +314,7 @@ async function wizard(argv) {
   if (auto.length > 0 || manual.length > 0) {
     const then = thenLine(next, { you: !runner, start: startLine(agents, { yes }) });
     const extras = summaryExtras({ manual, agents, then, restart, you: !runner });
-    const body = [...auto.map((step) => `${step.title}\n${describe(step)}`), extras].join("\n\n");
+    const body = [...auto.map((step) => `${step.title}\n${describe(step, files)}`), extras].join("\n\n");
     p.note(body, project ? "Installation summary for this project" : "Installation summary");
     if (!dryRun && asking && auto.length > 0) {
       const go = await ask(() => p.confirm({ message: "Proceed with installation?" }));

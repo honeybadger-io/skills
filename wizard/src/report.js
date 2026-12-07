@@ -7,8 +7,12 @@ export const GUIDE = "https://docs.honeybadger.io/agent-setup.md";
 
 const quote = (arg) => shellQuote(arg);
 
-/** One step the wizard runs: its command, or what add-mcp or the wizard writes. */
-export function describe(step) {
+/**
+ * One step the wizard runs: its command, or what add-mcp or the wizard writes. files maps each MCP agent id to
+ * { path, servers }: its config file as shown, and the server names already in it. Without it, the step names the
+ * agents instead of their files.
+ */
+export function describe(step, files = {}) {
   if (step.cmd) {
     const cmd = `  $ ${step.cmd.map(quote).join(" ")}`;
     return step.ignoreFailure ? `${cmd}  (if present)` : cmd;
@@ -18,9 +22,12 @@ export function describe(step) {
   const own = step.mcp.filter((agent) => agent === "antigravity");
   const rest = step.mcp.filter((agent) => !own.includes(agent));
   const ownFile = step.local ? ".agents/mcp_config.json" : "~/.gemini/config/mcp_config.json";
+  const replaces = (agent) => (files[agent]?.servers?.includes(step.name) ? ` (replaces its ${step.name} entry)` : "");
+  const listed = rest.length > 0 && rest.every((agent) => files[agent]);
   return [
-    ...(rest.length > 0 ? [`  add-mcp: ${step.name} = ${step.url} for ${rest.join(", ")}`] : []),
-    ...(own.length > 0 ? [`  ${ownFile}: ${step.name} = ${step.url} for antigravity`] : []),
+    ...(listed ? [`  add-mcp: ${step.name} = ${step.url}`, ...rest.map((agent) => `    ${files[agent].path}${replaces(agent)}`)] : []),
+    ...(rest.length > 0 && !listed ? [`  add-mcp: ${step.name} = ${step.url} for ${rest.join(", ")}`] : []),
+    ...(own.length > 0 ? [`  ${ownFile}: ${step.name} = ${step.url} for antigravity${replaces("antigravity")}`] : []),
   ].join("\n");
 }
 
@@ -70,14 +77,15 @@ export function summaryExtras({ manual, agents, then, restart, you = true }) {
 
 /**
  * The plan a run that can't ask prints instead of installing. agents are the agent objects, detected is true if
- * --agent defaulted to the agent running the wizard, and command is the approved run's arguments, or undefined if
- * the wizard can't install anything itself.
+ * --agent defaulted to the agent running the wizard, command is the approved run's arguments (undefined if the
+ * wizard can't install anything itself), files is describe's, and you is true when a person reads it.
  */
-export function planText({ version, agents, detected, scope, root, region, steps, notes = [], then, command, cwd, restart }) {
+export function planText({ version, agents, detected, scope, root, region, steps, notes = [], then, command, cwd, restart, files, you = false }) {
   const auto = steps.filter((step) => step.cmd || step.mcp);
   const manual = steps.filter((step) => step.manual || step.snippet);
   const names = new Intl.ListFormat("en").format(agents.map((a) => a.listName ?? a.name));
   const [agent] = agents;
+  const who = you ? "you need" : "the user needs";
   const lines = [
     `Honeybadger wizard ${version}: what this run would do`,
     "",
@@ -88,15 +96,16 @@ export function planText({ version, agents, detected, scope, root, region, steps
     `Region: ${region.toUpperCase()}`,
   ];
   if (auto.length > 0) {
-    lines.push("", "The wizard will run:", ...auto.map((step) => `  ${step.title}\n${indent(describe(step), 2)}`));
+    lines.push("", "The wizard will run:", ...auto.map((step) => `  ${step.title}\n${indent(describe(step, files), 2)}`));
   }
-  lines.push("", "After installing, the user needs to:", ...userSteps(manual, agents, { detail: true, restart }));
+  lines.push("", auto.length > 0 ? `After installing, ${who} to:` : `To install, ${who} to:`, ...userSteps(manual, agents, { detail: true, restart, you }));
   if (notes.length > 0) lines.push("", "Notes:", ...notes.map((note) => `  ${note.replaceAll("\n", "\n  ")}`));
   lines.push("", then, "");
   if (command) {
-    lines.push(`Show the user this plan. If they approve, run this in ${cwd}:`, `  ${command.map(quote).join(" ")}`);
+    lines.push(you ? `To install it, run this in ${cwd}:` : `Show the user this plan. If they approve, run this in ${cwd}:`, `  ${command.map(quote).join(" ")}`);
   } else {
-    lines.push("The wizard can't install anything for these agents itself. Do the steps above instead.");
+    const names = new Intl.ListFormat("en").format(agents.map((a) => a.name));
+    lines.push(`The wizard can't install anything for ${names} itself.${you ? "" : " Show the user these steps. Run one yourself only if they approve and it needs no login."}`);
   }
   lines.push("", "Nothing was installed.");
   return lines.join("\n");
