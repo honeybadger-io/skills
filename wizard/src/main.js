@@ -239,18 +239,8 @@ async function wizard(argv) {
           ? "This repository has uncommitted changes. The wizard will write files in it, and adding Honeybadger to this app will edit more. The user may want to commit or stash them first."
           : "This repository has uncommitted changes, and the wizard will write files in it. The user may want to commit or stash them first.");
     }
-  } else if (changes === null) {
-    p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
-    const go = await confirm("Continue anyway?");
-    if (!go) return stop("Commit or stash any changes, then run the wizard again.");
-  } else if (changes.length > 0) {
-    const shown = changes.slice(0, 10).join("\n");
-    const more = changes.length > 10 ? `\n...and ${changes.length - 10} more` : "";
-    p.log.warn(
-      `You have uncommitted changes. Your agent will edit files here, so commit or stash them first to review its changes on their own.\n${shown}${more}`,
-    );
-    const go = await confirm("Continue anyway?");
-    if (!go) return stop("Commit or stash your changes, then run the wizard again.");
+  } else if (checkChanges && !(await changesOk(changes, confirm))) {
+    return stop(`Commit or stash ${changes === null ? "any" : "your"} changes, then run the wizard again.`);
   }
 
   // Pick the agents. Ones with their CLI on PATH start checked; the others
@@ -401,8 +391,10 @@ async function wizard(argv) {
     return 0;
   }
 
-  // Start an agent, or say how to.
-  const agent = await pickLaunch(agents, { yes, tty, offer: !maybeApp });
+  // Start an agent, or say how to. In a git repo with no app file, the changes are checked only once the person
+  // picks an agent, so saying no costs no git command.
+  let agent = await pickLaunch(agents, { yes, tty, offer: !maybeApp });
+  if (agent && maybeApp && !(await changesOk(uncommittedChanges(), confirm))) agent = undefined;
   if (!agent) {
     showPrompt(agents, away, region);
     p.outro((pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.") + reload);
@@ -428,6 +420,24 @@ function startLine(agents, { yes, tty }) {
   if (found.length > 0 && yes && tty) return `The wizard starts ${found[0].name} to do it.`;
   if (found.length === 0 || yes) return "The wizard shows how to start your agent to do it.";
   return found.length === 1 ? `The wizard offers to start ${found[0].name} to do it.` : "The wizard offers to start one of your agents to do it.";
+}
+
+/**
+ * Warns about uncommitted changes (null if git didn't say), which the agent about to start would mix its edits
+ * into, and asks whether to go on. True to go on: there are none, or the person said yes.
+ */
+async function changesOk(changes, confirm) {
+  if (changes === null) {
+    p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
+    return confirm("Continue anyway?");
+  }
+  if (changes.length === 0) return true;
+  const shown = changes.slice(0, 10).join("\n");
+  const more = changes.length > 10 ? `\n...and ${changes.length - 10} more` : "";
+  p.log.warn(
+    `You have uncommitted changes. Your agent will edit files here, so commit or stash them first to review its changes on their own.\n${shown}${more}`,
+  );
+  return confirm("Continue anyway?");
 }
 
 /** Returns the agent to start, or undefined to print the prompt instead. offer: false makes no the default answer. */

@@ -89,6 +89,8 @@ function runTty(args, steps, { app = true, git = true, dirty = false, claude = f
     chmodSync(join(bin, "claude"), 0o755);
   }
   if (app) writeFileSync(join(cwd, "package.json"), "{}");
+  // Uncommitted work in a repo with no app file
+  if (!app && dirty) writeFileSync(join(cwd, "notes.md"), "draft\n");
   const gitEnv = { HOME: home, PATH: bin, GIT_CONFIG_NOSYSTEM: "1" };
   if (git) {
     spawnSync("git", ["init", "-q"], { cwd, env: gitEnv });
@@ -215,10 +217,10 @@ test("a person setting up Claude Code isn't told to restart it in the summary", 
 
 test("in a git repo with no app file, a person is offered an agent, but not by default", { skip }, () => {
   const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Start OpenCode to add Honeybadger to this app\\?", ENTER],
-    ["Honeybadger is installed", ""]], { app: false });
+    ["Honeybadger is installed", ""]], { app: false, dirty: true });
   assert.match(result.out, /Then: add Honeybadger to this app\. The wizard offers to start OpenCode to do it\./);
   assert.match(result.out, /Yes \/ ● No/);
-  // runTty leaves no app file to commit, so there are no changes to warn about either way; the check isn't run
+  // Saying no runs no uncommitted-changes check
   assert.doesNotMatch(result.out, /uncommitted/);
   assert.match(result.out, /Start your agent with/);
   assert.match(result.out, /Honeybadger is installed\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
@@ -240,4 +242,20 @@ test("the closing heading names up to three agents, and more as one of your agen
   const four = runTty(["--dry-run", "--agent", "cursor", "--agent", "gemini", "--agent", "amp", "--agent", "other"], steps);
   assert.match(four.out, /Start one of your agents in this directory and ask/);
   assert.doesNotMatch(four.out, /Start Cursor/);
+});
+
+const LEFT = "\x1b[D";
+
+test("in a git repo with no app file, starting an agent checks for uncommitted changes first", { skip }, () => {
+  const start = [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Start OpenCode to add Honeybadger to this app\\?", LEFT + ENTER]];
+  // No at the warning: no agent, and the run ends as if they'd said no to starting one
+  const declined = runTty([], [...start, ["Continue anyway\\?", ENTER], ["Honeybadger is installed", ""]], { app: false, dirty: true });
+  assert.match(declined.out, /You have uncommitted changes\. Your agent will edit files here/);
+  assert.match(declined.out, /notes\.md/);
+  assert.match(declined.out, /Start your agent with/);
+  assert.match(declined.out, /Honeybadger is installed\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
+  assert.ok(!declined.started, "started OpenCode");
+  // Yes at the warning starts it
+  const accepted = runTty([], [...start, ["Continue anyway\\?", LEFT + ENTER], ["Starting OpenCode", ""]], { app: false, dirty: true });
+  assert.ok(accepted.started, `didn't start OpenCode:\n${accepted.out}`);
 });
