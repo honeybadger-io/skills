@@ -1,5 +1,7 @@
 // When a coding agent runs the wizard: how to tell, which flags it needs, and what to tell it at the end.
 
+import { GUIDE } from "./report.js";
+
 /**
  * Variables coding agents set in the commands they run, with where each is documented. Agents that run commands
  * in a terminal (Codex) are found by these alone, so the wizard doesn't wait on a prompt there.
@@ -22,6 +24,9 @@ const SIGNS = [
   { id: "amp", test: (env) => env.AGENT === "amp" },
   // earendil-works/pi: packages/coding-agent/src/cli/setup.ts
   { id: "pi", test: (env) => env.PI_CODING_AGENT === "true" },
+  // Observed in agy's commands (it also sets ANTIGRAVITY_CONVERSATION_ID); not documented. agy runs commands in a
+  // terminal, so like Codex it counts with one.
+  { id: "antigravity", test: (env) => Boolean(env.ANTIGRAVITY_AGENT) },
   // Proposed for any agent (agentsmd/agents.md#136); Pi and OpenCode set it. Claude Code sets it without
   // documenting where, so like CLAUDECODE it counts only without a terminal.
   { id: undefined, test: (env, tty) => Boolean(env.AI_AGENT) && !tty },
@@ -29,70 +34,83 @@ const SIGNS = [
 
 /** Every variable in SIGNS, for tests that clear them. */
 export const AGENT_SIGNS = ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CODEX_THREAD_ID", "CODEX_CI", "CURSOR_AGENT",
-  "OPENCODE", "GEMINI_CLI", "COPILOT_CLI", "COPILOT_AGENT_SESSION_ID", "AGENT", "PI_CODING_AGENT", "AI_AGENT"];
+  "OPENCODE", "GEMINI_CLI", "COPILOT_CLI", "COPILOT_AGENT_SESSION_ID", "AGENT", "PI_CODING_AGENT", "ANTIGRAVITY_AGENT", "AI_AGENT"];
 
 /**
- * The coding agent running the wizard, as { id } (id undefined if the agent is unknown), or undefined if none
- * is. tty is whether stdin is a terminal.
+ * The coding agent running the wizard, or undefined if none is. ids are the known agents whose signs matched, and
+ * id is the one agent, or undefined if the agent is unknown (only AI_AGENT) or more than one matched. Codex started
+ * from Claude Code, for example, matches both. tty is whether stdin is a terminal.
  */
 export function detectAgent(env = process.env, tty = Boolean(process.stdin.isTTY)) {
-  const sign = SIGNS.find((sign) => sign.test(env, tty));
-  return sign && { id: sign.id };
+  const matched = SIGNS.filter((sign) => sign.test(env, tty));
+  if (matched.length === 0) return undefined;
+  const ids = [...new Set(matched.map((sign) => sign.id).filter(Boolean))];
+  return { id: ids.length === 1 ? ids[0] : undefined, ids };
 }
 
 /**
- * The flags a run without anyone to answer questions needs but wasn't given. An agent run needs all four: the
- * user has to choose them, so the agent should ask rather than take defaults. A dry run asks nothing, so an
- * agent's needs no --yes. Any other run that can't ask, with --yes or without a terminal, needs the region,
- * since a wrong one is costly. Without a terminal it needs --yes too.
+ * The flags a run that can't ask questions needs but wasn't given. A run can't ask without a terminal, with --yes,
+ * or when an agent started it. Then it needs --region and --scope, which the user has to choose, and --agent unless
+ * it knows the agent running it. A person at a terminal is asked instead.
  */
-export function missingFlags({ agents = [], region, scope, yes, dryRun }, { agent, tty }) {
-  if (agent) {
-    return [
-      ...(agents.length > 0 ? [] : ["agent"]),
-      ...(region ? [] : ["region"]),
-      ...(scope ? [] : ["scope"]),
-      ...(yes || dryRun ? [] : ["yes"]),
-    ];
-  }
-  return [...(region || (tty && !yes) ? [] : ["region"]), ...(yes || tty ? [] : ["yes"])];
+export function missingFlags({ agents = [], region, scope, yes }, { agent, tty }) {
+  if (tty && !agent && !yes) return [];
+  return [
+    ...(agents.length > 0 || agent?.id ? [] : ["agent"]),
+    ...(region ? [] : ["region"]),
+    ...(scope ? [] : ["scope"]),
+  ];
 }
 
 /**
- * The error for missing flags. agent is detectAgent's result, tty whether stdin is a terminal, and names maps
- * agent ids to names.
+ * The error for missing flags. agent is detectAgent's result, tty whether the wizard may ask (a terminal, without
+ * --no-input, not in CI), yes, noInput and ci whether --yes or --no-input was given or CI is set, given the flags that
+ * were (agents, region, scope), for the example, and names maps agent ids to names.
  */
-export function missingFlagsMessage(missing, { agent, tty = false, ids, names }) {
+export function missingFlagsMessage(missing, { agent, tty = false, yes = false, noInput = false, ci = false, given = {}, ids, names }) {
   const lines = {
-    agent: `  --agent <id>               The agents to set up: ${ids.join(", ")}.`,
+    agent: `  --agent <id>               The agent to set up. Repeat it to set up more than one: ${ids.join(", ")}.`,
     region: "  --region <us|eu>           The region of the user's Honeybadger account. Don't guess: EU accounts need eu.",
     scope: "  --scope <global|project>   global sets it up for all the user's projects. project sets it up for this repository only.",
-    yes: "  --yes                      Confirms that nobody is at a terminal to answer questions.",
   };
+  const flags = missing.length === 1 ? "this flag" : "these flags";
+  const agents = given.agents?.length > 0 ? given.agents.map((id) => `--agent ${id}`) : missing.includes("agent") ? ["--agent <id>"] : [];
+  const example = [...agents, `--region ${given.region ?? "<us|eu>"}`, `--scope ${given.scope ?? "<global|project>"}`,
+    ...(noInput ? ["--no-input"] : []), ...(yes ? ["--yes"] : [])].join(" ");
+  const list = missing.map((flag) => lines[flag]);
   if (!agent && tty) {
-    return "With --yes the wizard doesn't ask questions, so it needs your account's region. Run it again with --region us or --region eu.";
+    return [`With --yes the wizard doesn't ask questions, so it needs ${flags}:`, ...list,
+      `For example: npx @honeybadger-io/wizard@latest ${example}`].join("\n");
+  }
+  const plan = yes ? [] : [`The wizard then prints a plan and installs nothing.${agent ? "" : ` To install without a plan, ${noInput || ci ? "" : "as in CI, "}add --yes.`}`];
+  if (!agent && (noInput || ci)) {
+    const why = noInput ? "With --no-input the wizard doesn't ask questions" : "In CI the wizard doesn't ask questions";
+    return [`${why}. Run it again with ${flags}:`, ...list, ...plan,
+      `For example: npx -y @honeybadger-io/wizard@latest ${example}`].join("\n");
   }
   if (!agent) {
-    return [
-      "This setup has no terminal, so the wizard can't ask questions. Run it again with these flags:",
-      ...missing.map((flag) => lines[flag]),
-      "For example: npx -y @honeybadger-io/wizard@latest --region <us|eu> --yes",
-    ].join("\n");
+    return [`There's no terminal, so the wizard can't ask questions. Run it again with ${flags}:`, ...list, ...plan,
+      `For example: npx -y @honeybadger-io/wizard@latest ${example}`].join("\n");
   }
   const who = agent.id ? names[agent.id] : "A coding agent";
+  const found = agent.ids?.length > 1
+    ? [`It found signs of ${agent.ids.length === 2 ? "both " : ""}${new Intl.ListFormat("en").format(agent.ids.map((id) => names[id]))}.`]
+    : [];
   return [
-    `${who} started this setup, so the wizard can't ask questions. Ask the user, then run it again with these flags:`,
-    ...missing.map((flag) => lines[flag]),
-    `For example: npx -y @honeybadger-io/wizard@latest --agent ${agent.id ?? "<id>"} --region <us|eu> --scope global --yes`,
+    ...found,
+    `${who} started the wizard, so it can't ask questions. Ask the user, then run it again with ${flags}:`,
+    ...list, ...plan,
+    `For example: npx -y @honeybadger-io/wizard@latest ${example}`,
   ].join("\n");
 }
 
 /**
  * What an agent that ran the wizard should do next. agents is a list of the agents set up, dir is where to start
  * the new session (a path, or undefined for this directory), pending is true if steps were left for the user,
- * and logins are the lines for agents whose MCP login the user starts themselves.
+ * logins are the lines for agents whose MCP login the user starts themselves, and addToApp is false when Honeybadger
+ * isn't added to this app next (--tools-only, or not an app directory).
  */
-export function nextSteps({ agents, project, region, dir, pending, prompt, logins = [] }) {
+export function nextSteps({ agents, project, region, dir, pending, prompt, logins = [], addToApp = true }) {
   const where = `for ${agents}, for ${project ? "this project" : "all projects"}, in the ${region.toUpperCase()} region`;
   return [
     // Steps left for the user can be the whole install (an agent whose CLI isn't on PATH), so it isn't called done.
@@ -104,8 +122,12 @@ export function nextSteps({ agents, project, region, dir, pending, prompt, login
     // Some of those steps open a browser login or need the user's agreement, so the agent shouldn't run those.
     ...(pending ? ["- Show those steps to the user. Run one yourself only if it needs no login or other input from the user."] : []),
     "- New skills and MCP servers usually load only in a new session, so assume this session doesn't have them.",
-    "- To set up Honeybadger in this app now, follow https://docs.honeybadger.io/agent-setup.md.",
-    `- Or${pending ? ", once the steps above are done," : ""} ask the user to start a new session in ${dir ?? "this directory"} and enter: "${prompt}"`,
+    ...(addToApp
+      ? [
+          `- To add Honeybadger to this app now, follow ${GUIDE}.`,
+          `- Or${pending ? ", once the steps above are done," : ""} ask the user to start a new session in ${dir ?? "this directory"} and enter: "${prompt}"`,
+        ]
+      : [`- To add Honeybadger to an app later, follow ${GUIDE} in that app's directory.`]),
     "- The first time a session uses the MCP server, the user logs in to Honeybadger in their browser.",
     ...logins.map((line) => `- ${line}`),
   ].join("\n");

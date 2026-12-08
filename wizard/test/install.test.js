@@ -17,7 +17,7 @@ import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import { uncommittedChanges } from "../src/main.js";
 import { progress } from "../src/progress.js";
 import {
-  addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeProject,
+  addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, findRepo, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeApp,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -86,11 +86,33 @@ test("ampWriteMeta finds Amp's sidecar next to the settings a run wrote", () => 
   assert.deepEqual(ampWriteMeta(root, [".mcp.json"]), []);
 });
 
-test("looksLikeProject", () => {
+test("looksLikeApp finds app files by name or extension, in any of the directories", () => {
   const dir = tmp();
-  assert.equal(looksLikeProject(dir), false);
-  writeFileSync(join(dir, "Gemfile"), "");
-  assert.equal(looksLikeProject(dir), true);
+  assert.equal(looksLikeApp(dir), false);
+  // A git repo alone isn't an app
+  mkdirSync(join(dir, ".git"));
+  assert.equal(looksLikeApp(dir), false);
+  for (const file of ["Gemfile", "shard.yml", "deps.edn", "project.clj", "Package.swift", "build.gradle.kts", "uv.lock"]) {
+    const app = tmp();
+    writeFileSync(join(app, file), "");
+    assert.equal(looksLikeApp(app), true, file);
+  }
+  for (const name of ["Api.csproj", "App.fsproj", "App.sln", "my.gemspec"]) {
+    const app = tmp();
+    writeFileSync(join(app, name), "");
+    assert.equal(looksLikeApp(app), true, name);
+  }
+  // Xcode projects are directories
+  const xcode = tmp();
+  mkdirSync(join(xcode, "App.xcodeproj"));
+  assert.equal(looksLikeApp(xcode), true);
+  // A subdirectory of an app counts through the repo root
+  const root = tmp();
+  writeFileSync(join(root, "go.mod"), "");
+  mkdirSync(join(root, "cmd"));
+  assert.equal(looksLikeApp(join(root, "cmd")), false);
+  assert.equal(looksLikeApp(join(root, "cmd"), root), true);
+  assert.equal(looksLikeApp(join(dir, "missing")), false);
 });
 
 const everyone = () => AGENTS.map((agent) => ({ ...agent, bin: agent.bins[0] }));
@@ -523,10 +545,12 @@ test("a plugin agent without its CLI says why it uses ~/.agents/skills, and what
   const info = (agents) => plan(agents, "us", { env: {} }).find((s) => s.info)?.info;
   const pi = { ...findAgent("pi"), bin: undefined };
   assert.equal(info([...on("claude", "codex"), pi]),
-    "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.\n" +
+    "Pi isn't on the PATH, so the wizard can't install its plugin. It uses ~/.agents/skills instead.\n" +
     "Codex reads that folder too, so it skips the plugin to avoid loading the skills twice.");
   assert.equal(info([pi]),
-    "Pi isn't on your PATH, so we can't install its plugin; defaulting to ~/.agents/skills.");
+    "Pi isn't on the PATH, so the wizard can't install its plugin. It uses ~/.agents/skills instead.");
+  assert.equal(info([{ ...findAgent("codex"), bin: undefined }, pi]),
+    "Codex and Pi aren't on the PATH, so the wizard can't install their plugins. They use ~/.agents/skills instead.");
   assert.equal(info(on("cursor")), undefined);
 });
 
@@ -834,6 +858,14 @@ test("parseClaudePlugins", () => {
   assert.deepEqual(parseClaudePlugins(list("project")), { installed: false });
   assert.equal(parseClaudePlugins("nope"), null);
   assert.equal(parseClaudePlugins("{}"), null);
+});
+
+test("findRepo says whether there's a git repo, from the one git command repoRoot runs", () => {
+  const dir = tmp();
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  assert.deepEqual(findRepo(dir), { root: realpathSync(dir), git: true });
+  const plain = tmp();
+  assert.deepEqual(findRepo(plain), { root: plain, git: false });
 });
 
 test("repoRoot finds the git root from a subdirectory, or keeps the directory outside git", () => {
@@ -1181,7 +1213,9 @@ test("runStep runs a command in the step's directory and reports its failure wit
 
 // The whole wizard, with no agent CLIs on PATH
 
-const withoutAgent = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !AGENT_SIGNS.includes(key)));
+// Without the variables an agent running the tests sets, and a marketplace override. CI is set below.
+const withoutAgent = (env) => Object.fromEntries(Object.entries(env)
+  .filter(([key]) => !AGENT_SIGNS.includes(key) && key !== "HONEYBADGER_WIZARD_MARKETPLACE"));
 
 const wizard = (args, { home = tmp(), cwd = tmp() } = {}) => {
   const bin = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
@@ -1192,8 +1226,21 @@ const wizard = (args, { home = tmp(), cwd = tmp() } = {}) => {
 };
 
 test("the wizard doesn't say Honeybadger is installed when steps are left for the user", () => {
-  const out = wizard(["--yes", "--region", "us", "--agent", "claude", "--no-launch"]);
-  assert.match(out, /claude plugin install/);
-  assert.match(out, /Almost done\. Finish the steps above, then start your agent\./);
-  assert.doesNotMatch(out, /Honeybadger is installed/);
+  const app = () => {
+    const dir = tmp();
+    writeFileSync(join(dir, "package.json"), "{}");
+    return dir;
+  };
+  const flags = ["--yes", "--region", "us", "--scope", "global", "--agent", "claude"];
+  const cases = [
+    [flags, app(), "Almost done. Finish the steps above, then start your agent."],
+    [[...flags, "--tools-only"], app(), "Almost done. Finish the steps above.\nStart a new session of your agent to load Honeybadger's tools. To add Honeybadger to this app, ask it to use the honeybadger-get-started skill."],
+    [flags, tmp(), "Almost done. Finish the steps above. Then, to add Honeybadger to an app, run the wizard again from the app's directory."],
+  ];
+  for (const [args, cwd, outro] of cases) {
+    const out = wizard(args, { cwd });
+    assert.match(out, /claude plugin install/);
+    assert.ok(out.includes(outro), outro);
+    assert.doesNotMatch(out, /Honeybadger is installed/);
+  }
 });

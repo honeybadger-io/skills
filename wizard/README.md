@@ -36,6 +36,10 @@ Last, the wizard offers to start your agent with the [`honeybadger-get-started`]
 
 Prefer to start the agent yourself? Say no, and the wizard prints the prompt to paste in.
 
+Outside an app directory, the wizard doesn't offer to start an agent. In a git repository with no app file, it asks, defaulting to no. To add Honeybadger to an app, run the wizard from the app's directory.
+
+To install only the agent tools, without adding Honeybadger to your app, add `--tools-only`.
+
 To preview a run without changing anything:
 
 ```
@@ -45,38 +49,59 @@ npx @honeybadger-io/wizard@latest --dry-run
 ## Options
 
 ```
---agent <id>       Agent to set up; repeat for more than one (default: ask)
+--agent <id>       Agent to set up; repeat for more than one (default: ask, or
+                   the agent running the wizard)
                    claude, codex, cursor, opencode, gemini, antigravity,
                    copilot, amp, pi, other
 --region <us|eu>   Your Honeybadger account's region (default: ask; required
-                   with --yes or without a terminal)
+                   when the wizard can't ask)
 --scope <global|project>
                    Set up for all your projects, or just this one
-                   (default: ask; global with --yes)
---no-launch        Install only; don't start an agent
---dry-run          Print what would run, change nothing
--y, --yes          Don't ask anything: skip the checks for uncommitted changes
-                   and an app directory and the install confirmation, set up
-                   the --agent agents (default: every agent on your PATH), and
-                   start the first one
+                   (default: ask; required when the wizard can't ask)
+--tools-only       Install only the agent tools; don't add Honeybadger to
+                   this app
+--dry-run          Print the plan and change nothing
+--no-input         Never ask questions. If the wizard needs an answer, it
+                   lists the missing flags and stops instead of waiting
+-y, --yes          Install without asking: the plan is approved. Skips the
+                   questions and checks, sets up the --agent agents, and
+                   starts the first one in an app directory unless
+                   --tools-only is set
 -h, --help         Show this help
 ```
 
-In a script or CI, pass `--yes` and `--region` to skip every question. The wizard needs `--region` whenever it can't ask, because a wrong region is hard to notice. In CI (when `CI` is set) or with no terminal, it installs everything but doesn't start an agent, which would hang the job.
+### Scripts and CI
+
+Without a terminal, the wizard can't ask questions, so it needs `--agent`, `--region` and `--scope`. A wrong region is hard to notice, so the wizard never guesses it. Given those, it prints a plan and the command that installs it, and installs nothing. To install straight away, as in CI, add `--yes`. In CI (when `CI` is set), the wizard acts as if it had `--no-input`, even in a terminal. With no terminal, `--no-input` or `CI`, it never starts an agent, which would hang the job.
 
 ```
-npx -y @honeybadger-io/wizard@latest --yes --agent claude --region eu --no-launch
+npx -y @honeybadger-io/wizard@latest --yes --agent claude --region eu --scope global --tools-only
 ```
 
 ### When a coding agent runs it
 
-A coding agent can run the wizard to install the skills and MCP server for its later sessions. The wizard knows an agent started it from the variables agents set in the commands they run, such as `CLAUDECODE` for Claude Code. Then it asks nothing and never starts another agent. It needs `--agent`, `--region`, `--scope` and `--yes`, and if any are missing it lists them and exits with code 2, so the agent can ask the user. At the end it tells the agent what to do next. New skills and MCP servers usually load only in a new session.
+A coding agent can run the wizard to install the skills and MCP server for its later sessions. The wizard knows an agent started it from the variables agents set in the commands they run, such as `CLAUDECODE` for Claude Code. Then it asks nothing and never starts another agent.
+
+Some agents give the commands they run a terminal, and the wizard can't always tell that an agent started it. So the agent should pass `--no-input`, and the wizard never asks questions.
+
+The agent passes `--region` and `--scope`, which the user has to choose. If either is missing, the wizard lists what it needs and exits with code 2, so the agent can ask the user. `--agent` defaults to the agent running the wizard. If the wizard can't tell which agent that is, `--agent` is required too.
+
+Without `--yes`, the wizard prints a plan: what it would install and remove, what the user must do afterwards, and the exact command to install it. The agent shows the user the plan and runs that command only if they approve. After installing, the wizard tells the agent what to do next. New skills and MCP servers usually load only in a new session.
 
 The agent should run it with `npx -y`, because npx asks before it installs the package, and the agent can't answer.
 
 ```
-npx -y @honeybadger-io/wizard@latest --agent claude --region eu --scope global --yes
+npx -y @honeybadger-io/wizard@latest --no-input --dry-run --tools-only --region eu --scope global
 ```
+
+### Exit codes
+
+- `0`: the wizard printed a plan or finished installing, or you said no or pressed Ctrl-C at a question.
+- `1`: an error.
+- `2`: flags are missing. The message lists them.
+- `130`: you pressed Ctrl-C while it installed.
+
+When the wizard starts your agent, it exits with the agent's exit code.
 
 ## What it installs
 
@@ -137,7 +162,7 @@ To switch regions, run the wizard again with the same scope and pick the other r
 ## Troubleshooting
 
 - **"The Honeybadger wizard needs Node 22.20 or later":** upgrade Node and run it again.
-- **"This setup has no terminal", "... started this setup" or "With --yes the wizard doesn't ask questions":** you ran the wizard somewhere it can't ask questions, such as a script, a coding agent, or with `--yes`. Run it again with the flags it lists.
+- **"… can't ask questions" or "… doesn't ask questions":** you ran the wizard somewhere it can't ask questions, such as a script, CI, a coding agent, or with `--yes` or `--no-input`. Run it again with the flags it lists.
 - **"Almost done. Finish the steps above":** the wizard couldn't do some steps itself, such as installing for an agent whose CLI isn't on your PATH. Run the commands it printed, then start your agent.
 - **Claude Code doesn't show the Honeybadger tools:** restart it. It loads a new MCP server only when it starts.
 - **A step failed:** the wizard prints the command and its output. Fix the cause and run the wizard again.

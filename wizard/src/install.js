@@ -87,6 +87,30 @@ export async function mcpServerNames(agents, { local = false, cwd } = {}) {
 }
 
 /**
+ * Each MCP agent's config file and the server names in it, as { [agent]: { path, servers } }, for the plan.
+ * Global, or the project's under cwd with local. servers is undefined if the file can't be read.
+ */
+export async function mcpConfigFiles(agents, { local = false, cwd } = {}) {
+  const ours = agents.filter((agent) => agent !== "antigravity");
+  const found = ours.length > 0 ? await listInstalledServers({ global: !local, cwd, agents: ours }) : [];
+  const files = Object.fromEntries(found.map((entry) => [entry.agentType, {
+    path: entry.configPath,
+    servers: entry.error ? undefined : entry.servers.map((server) => server.serverName),
+  }]));
+  if (agents.includes("antigravity")) {
+    const path = antigravityConfig({ local, cwd });
+    let servers = [];
+    try {
+      servers = Object.keys(parseJsonc(readFileSync(path, "utf8"), [], { allowTrailingComma: true })?.mcpServers ?? {});
+    } catch (err) {
+      if (err.code !== "ENOENT") servers = undefined;
+    }
+    files.antigravity = { path, servers };
+  }
+  return files;
+}
+
+/**
  * Names of the honeybadger-* skills in dirs. Uses the folder names, so it finds
  * skills from the skills CLI, a manual copy and symlinks, even broken ones.
  */
@@ -269,14 +293,22 @@ export function ampHasServer(root) {
 /** How long the wizard waits for git. A slow filesystem monitor can hold git up. */
 export const GIT_TIMEOUT = 15_000;
 
-/** The root of the git repo containing cwd, cwd outside one, or undefined if git takes longer than timeout. */
-export function repoRoot(cwd, timeout = GIT_TIMEOUT) {
+/**
+ * The git repo containing cwd, from one git command: { root, git }, where root is the repo's root (cwd outside
+ * one) and git is whether there is a repo. Undefined if git takes longer than timeout.
+ */
+export function findRepo(cwd, timeout = GIT_TIMEOUT) {
   const result = spawn.sync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL" });
   // A status of 0 with a timeout: git answered, but a process it left running held its output open
   if (result.status !== 0 && result.error?.code === "ETIMEDOUT") return undefined;
   const root = result.status === 0 ? result.stdout.trim() : "";
   // resolve() turns git's C:/ paths into the platform's own form
-  return root ? resolve(root) : cwd;
+  return root ? { root: resolve(root), git: true } : { root: cwd, git: false };
+}
+
+/** The root of the git repo containing cwd, cwd outside one, or undefined if git takes longer than timeout. */
+export function repoRoot(cwd, timeout = GIT_TIMEOUT) {
+  return findRepo(cwd, timeout)?.root;
 }
 
 /** path with the home directory shown as ~. */
@@ -312,11 +344,23 @@ export function ampWriteMeta(root, written) {
     .filter((path) => existsSync(join(root, path)));
 }
 
-/** True if dir looks like an app: a git repo or a common dependency manifest. */
-export function looksLikeProject(dir) {
-  const markers = [
-    ".git", "package.json", "Gemfile", "requirements.txt", "pyproject.toml",
-    "composer.json", "mix.exs", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
-  ];
-  return markers.some((marker) => existsSync(join(dir, marker)));
+// Files that mark an app, from the platforms the honeybadger-get-started skill detects. A bare .git isn't one:
+// dotfiles and notes are git repos too.
+const APP_FILES = [
+  "Gemfile", "config.ru", "package.json", "composer.json", "wp-config.php", "requirements.txt", "pyproject.toml",
+  "Pipfile", "uv.lock", "setup.py", "mix.exs", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
+  "Package.swift", "Podfile", "shard.yml", "deps.edn", "project.clj",
+];
+const APP_EXTENSIONS = [".gemspec", ".csproj", ".fsproj", ".sln", ".xcodeproj", ".xcworkspace"];
+
+/** True if any of dirs looks like an app: it has a dependency manifest or project file. */
+export function looksLikeApp(...dirs) {
+  return dirs.some((dir) => {
+    if (APP_FILES.some((file) => existsSync(join(dir, file)))) return true;
+    try {
+      return readdirSync(dir).some((name) => APP_EXTENSIONS.some((ext) => name.endsWith(ext)));
+    } catch {
+      return false;
+    }
+  });
 }
