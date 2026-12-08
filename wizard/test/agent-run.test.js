@@ -129,14 +129,24 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
   assert.match(one, /run it again with this flag:/);
 
   const unknown = missingFlagsMessage(["agent"], { agent: { id: undefined, ids: [] }, ids, names });
-  assert.match(unknown, /^A coding agent started the wizard/);
+  // The agent knows its own ID, so it isn't told to ask the user
+  assert.match(unknown, /^The wizard can't tell which agent is running it\. Run it again with --agent set to your ID\.\n/);
+  assert.doesNotMatch(unknown, /Ask the user/);
   assert.match(unknown, new RegExp(`The agent to set up\\. Repeat it to set up more than one: ${ids.join(", ")}\\.`));
   assert.match(unknown, /--agent <id> --region <us\|eu> --scope <global\|project>$/);
   assert.doesNotMatch(unknown, /found signs/);
 
   const two = missingFlagsMessage(["agent"], { agent: { id: undefined, ids: ["claude", "codex"] }, ids, names });
-  assert.equal(two.split("\n")[0], "It found signs of both Claude Code and Codex.");
-  assert.match(two.split("\n")[1], /^A coding agent started the wizard/);
+  assert.equal(two.split("\n")[0], "The wizard found signs of both Claude Code and Codex.");
+  assert.match(two.split("\n")[1], /^The wizard can't tell which agent is running it\./);
+
+  // With --region or --scope missing too, it asks the user for those only
+  const mixed = missingFlagsMessage(["agent", "region"], { agent: { id: undefined, ids: [] }, given: { scope: "global" }, ids, names });
+  assert.equal(mixed.split("\n")[0], "The wizard can't tell which agent is running it, and it can't ask questions. " +
+    "Ask the user for --region, then run it again with these flags, with --agent set to your ID:");
+  // An unknown agent that gave --agent is asked about the rest as before
+  const named = missingFlagsMessage(["region"], { agent: { id: undefined, ids: [] }, given: { agents: ["codex"], scope: "global" }, ids, names });
+  assert.match(named, /^A coding agent started the wizard, so it can't ask questions\. Ask the user, then run it again with this flag:/);
 
   // The example keeps the values already given
   const given = missingFlagsMessage(["region", "scope"], { agent: { id: undefined, ids: [] }, given: { agents: ["gemini", "codex"] }, ids, names });
@@ -164,7 +174,7 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
 
   const person = missingFlagsMessage(["region", "scope"], { tty: true, yes: true, ids, names });
   assert.match(person, /^With --yes the wizard doesn't ask questions, so it needs these flags:/);
-  assert.match(person, /For example: npx @honeybadger-io\/wizard@latest --region <us\|eu> --scope <global\|project> --yes$/);
+  assert.match(person, /For example: npx -y @honeybadger-io\/wizard@latest --region <us\|eu> --scope <global\|project> --yes$/);
 });
 
 test("nextSteps tells the agent what was installed and what to do next", () => {
@@ -225,7 +235,7 @@ test("AI_AGENT alone, or two agents' signs, need --agent", () => {
   for (const env of [{ AI_AGENT: "x" }, { CLAUDECODE: "1", CODEX_THREAD_ID: "x" }]) {
     const result = run(["--region", "us", "--scope", "global"], { env });
     assert.equal(result.status, 2, JSON.stringify(env));
-    assert.match(result.stderr, /^(It found signs of both Claude Code and Codex\.\n)?A coding agent started the wizard/);
+    assert.match(result.stderr, /^(The wizard found signs of both Claude Code and Codex\.\n)?The wizard can't tell which agent is running it\./);
     assert.match(result.stderr, /--agent <id>  /);
   }
 });
@@ -276,7 +286,7 @@ test("a plan the wizard can't install itself shows the steps and no command", ()
   const result = run(["--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" } });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /\nTo install, the user needs to:\n  - Install the Honeybadger plugin in Claude Code by running:\n {6}claude plugin marketplace add/);
-  assert.doesNotMatch(result.stdout, /The wizard will run:|After installing, the user|npx -y @honeybadger-io/);
+  assert.doesNotMatch(result.stdout, /The wizard would run:|After installing, the user|npx -y @honeybadger-io/);
   assert.match(result.stdout, /\nThe wizard can't install anything for Claude Code itself\. Show the user these steps\. Run one yourself only if they approve and it needs no login\.\n\nNothing was installed\.\n$/);
 });
 
@@ -425,11 +435,11 @@ test("the user's steps show notes, the Claude Code restart, and logins, to eithe
   // A person's summary keeps the note, and leaves the rest for after installing
   const yours = userSteps([noted, pi], [], { you: true, restart });
   assert.equal(yours[0], theirs[0]);
-  assert.equal(yours[1], "  - Log in to Honeybadger in Pi (the commands are shown after installing)");
+  assert.equal(yours[1], "  - Log in to Honeybadger in Pi. The command is shown after installing.");
   assert.equal(yours[3], "  - Log in to Honeybadger in your browser the first time a session uses the MCP server.");
   // The summary has the user's steps even when the wizard runs nothing itself
   assert.match(summaryExtras({ manual: [pi], agents: [], then: "Then: nothing else." }),
-    /^After installing, you need to:\n  - Log in to Honeybadger in Pi .*\n.*\n\nThen: nothing else\.$/);
+    /^After installing, you need to:\n  - Log in to Honeybadger in Pi\. .*\n.*\n\nThen: nothing else\.$/);
   const plan = planText({ version: "1.0.0", agents: [AGENTS[0]], scope: "global", region: "us", steps: [noted], then: "Then: x", restart, cwd: "/a" });
   assert.ok(plan.includes(theirs[0]));
   assert.ok(plan.includes(`  - ${restart}`));
@@ -467,13 +477,15 @@ test("in CI, the plan's install command has --no-input", () => {
   assert.match(result.stdout, /--agent cursor --region us --scope global --no-input --yes\n/);
 });
 
-test("an agent's plan for Claude Code keeps the restart line", { skip: process.platform === "win32" }, () => {
+test("Claude Code running the wizard is told to start a new session; for another agent the restart line stays", { skip: process.platform === "win32" }, () => {
   const bin = tmp();
   writeFileSync(join(bin, "claude"), "#!/bin/sh\necho '[]'\n");
   chmodSync(join(bin, "claude"), 0o755);
   const result = run(["--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" }, path: bin });
   assert.equal(result.status, 0, result.out);
-  assert.match(result.stdout, /\n  - If Claude Code is already open, restart it to load the plugin's MCP server\.\n/);
+  assert.match(result.stdout, /\n  - Start a new Claude Code session to load the plugin's MCP server\.\n/);
+  const other = run(["--agent", "claude", "--region", "us", "--scope", "global"], { env: { OPENCODE: "1" }, path: bin });
+  assert.match(other.stdout, /\n  - If Claude Code is already open, restart it to load the plugin's MCP server\.\n/);
 });
 
 test("a config file that agents share is listed once, and says if any of them replaces an entry", () => {
@@ -486,4 +498,22 @@ test("a config file that agents share is listed once, and says if any of them re
     "    .mcp.json (replaces its honeybadger entry)",
     "    .cursor/mcp.json",
   ].join("\n"));
+});
+
+test("an agent's install run is worded for an agent", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(bin, "npx"), 0o755);
+  const result = run(["--region", "us", "--scope", "project", "--yes"], { env: { OPENCODE: "1" }, path: bin });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.out, /Checking the agents/);
+  assert.match(result.out, /Commit these files to share this setup with the user's team\./);
+  assert.doesNotMatch(result.out, /Checking your agents|if you want to share this setup with your team/);
+});
+
+test("Antigravity CLI's MCP step lists its file like the add-mcp steps", () => {
+  const step = { title: "Adding the MCP server to Antigravity CLI", mcp: ["antigravity"], name: "honeybadger", url: "https://mcp.honeybadger.io/mcp" };
+  assert.equal(describe(step), "  honeybadger = https://mcp.honeybadger.io/mcp\n    ~/.gemini/config/mcp_config.json");
+  assert.equal(describe({ ...step, local: true }, { antigravity: { path: ".agents/mcp_config.json", servers: ["honeybadger"] } }),
+    "  honeybadger = https://mcp.honeybadger.io/mcp\n    .agents/mcp_config.json (replaces its honeybadger entry)");
 });

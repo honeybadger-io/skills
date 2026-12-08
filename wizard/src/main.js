@@ -53,7 +53,7 @@ Installs the Honeybadger skills and MCP server for your coding agents, then
 starts one to add Honeybadger to the app in this directory. Where it can't ask
 questions, it prints a plan and installs nothing until it's run with --yes.
 
-Usage: npx @honeybadger-io/wizard@latest [options]
+Usage: npx -y @honeybadger-io/wizard@latest [options]
 
 Options:
   --agent <id>       Agent to set up; repeat for more than one (default: ask, or
@@ -64,8 +64,8 @@ Options:
   --scope <global|project>
                      Set up for all your projects, or just this one
                      (default: ask; required when the wizard can't ask)
-  --tools-only       Install only the agent tools; don't add Honeybadger to
-                     this app
+  --tools-only       Install only the skills and MCP server; don't add
+                     Honeybadger to this app
   --dry-run          Print the plan and change nothing
   --no-input         Never ask questions. If the wizard needs an answer, it
                      lists the missing flags and stops instead of waiting
@@ -144,6 +144,9 @@ async function wizard(argv) {
   }
   // A person at a terminal answers questions. Any other run got every answer as a flag.
   const asking = tty && !runner && !yes;
+  // Who reads the output: a person at a terminal, or else an agent or script, which a run that can't ask words
+  // its plan, summary and next steps for, so a plan and its approved run say the same things.
+  const person = tty && !runner;
   // A run that can't ask installs nothing without --yes, and neither does --dry-run. It prints the plan as plain
   // text, for the agent or script to show the user. A person's dry run asks the questions, then shows the summary.
   const plain = !asking && (dryRun || !yes);
@@ -273,7 +276,7 @@ async function wizard(argv) {
 
   // Show what will change, then install.
   const checking = plain ? undefined : progress();
-  checking?.start("Checking your agents");
+  checking?.start(person ? "Checking your agents" : "Checking the agents");
   const state = await findState(all, agents, scope, root);
   checking?.clear();
   const steps = plan(agents, region, { scope, root, cwd: process.cwd(), state });
@@ -288,16 +291,18 @@ async function wizard(argv) {
   const mcpAgents = [...new Set(auto.filter((step) => step.mcp && !step.remove).flatMap((step) => step.mcp))];
   const files = Object.fromEntries(Object.entries(await mcpConfigFiles(mcpAgents, { local: project, cwd: root }))
     .map(([agent, file]) => [agent, { ...file, path: project ? projectPaths(root, [file.path])[0] : homePath(file.path) }]));
-  const restart = claude && claudeServer
-    ? `If Claude Code is already open, restart it to load ${project ? "the project's" : "the plugin's"} MCP server.`
-    : undefined;
+  const server = project ? "the project's" : "the plugin's";
+  // Claude Code running the wizard is open, so it's told to start a new session. Otherwise it may not be.
+  const restart = !(claude && claudeServer) ? undefined : runner?.id === "claude"
+    ? `Start a new Claude Code session to load ${server} MCP server.`
+    : `If Claude Code is already open, restart it to load ${server} MCP server.`;
 
   if (plain) {
     if (project && !inApp) {
       notes.push(`This doesn't look like an app directory. The wizard found no package.json, Gemfile or other app file in ${homePath(root)}, but will still write the project's files there.`);
     }
     // A person at a terminal can get a plan too, with --dry-run --yes
-    const you = tty && !runner;
+    const you = person;
     const found = launchable(agents);
     const command = auto.length === 0 ? undefined : [
       "npx", "-y", `@honeybadger-io/wizard@${version}`, ...agents.flatMap((agent) => ["--agent", agent.id]),
@@ -320,9 +325,9 @@ async function wizard(argv) {
 
   for (const info of infos) p.log.info(info);
   if (auto.length > 0 || manual.length > 0) {
-    const then = thenLine(next, { you: !runner, start: startLine(agents, { yes, tty }) });
+    const then = thenLine(next, { you: person, maybeApp, start: startLine(agents, { yes, tty }) });
     // A person who doesn't start an agent is told to start a new session at the end instead
-    const extras = summaryExtras({ manual, agents, then, restart: runner ? restart : undefined, you: !runner });
+    const extras = summaryExtras({ manual, agents, then, restart: person ? undefined : restart, you: person });
     const body = [...auto.map((step) => `${step.title}\n${describe(step, files)}`), extras].join("\n\n");
     p.note(body, project ? "Installation summary for this project" : "Installation summary");
     if (!dryRun && asking && auto.length > 0) {
@@ -342,10 +347,10 @@ async function wizard(argv) {
   });
   if (cancelled || error) {
     if (error) p.log.error(error.message);
-    if (project) showWritten(root, written);
+    if (project) showWritten(root, written, person);
     return cancelled ? stop("Setup cancelled.", 130) : stop("Setup didn't finish. Fix the error above and run the wizard again.", 1);
   }
-  if (project) showWritten(root, written);
+  if (project) showWritten(root, written, person);
   for (const step of manual) {
     if (step.snippet && step.note) {
       p.note(`${step.note}\n${step.snippet}`, step.title);
@@ -359,13 +364,12 @@ async function wizard(argv) {
       p.note(manualCommands(step), `${step.title} by running`);
     }
   }
-  if (runner && restart && !dryRun) p.log.info(restart);
 
   // Steps the wizard left to the user: without them, an agent may not have the skills or the MCP server yet.
   const pending = manual.length > 0 || skipped.length > 0;
 
-  // An agent never starts another one: it gets the next steps instead.
-  if (runner) {
+  // An agent never starts another one, and a run that can't ask can't start one: they get the next steps instead.
+  if (!person) {
     const logins = agents.filter((a) => a.login).map((a) => `In ${a.name}, ${a.login} to log in to Honeybadger.`);
     p.outro(nextSteps({ agents: list(agents), project, region, dir: away && homePath(away), pending, prompt: prompt(region), logins, addToApp: next === "app" }));
     return 0;
@@ -377,17 +381,19 @@ async function wizard(argv) {
     return 0;
   }
 
-  // Agents load new skills and MCP servers only in a new session
-  const reload = "\nStart a new session of your agent to load Honeybadger's tools.";
+  // Agents load new skills and MCP servers only in a new session. Where the wizard shows how to start an agent,
+  // that's said already.
+  const done = "Honeybadger's skills and MCP server are installed.";
+  const reload = "start a new session of your agent to load the skills and MCP server.";
   if (next === "noApp" || (next === "tools" && !inApp)) {
-    const again = "run the wizard again from the app's directory.";
-    p.outro((pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to an app, ${again}` : `Honeybadger is installed. To add it to an app, ${again}`) + reload);
+    const again = "To add Honeybadger to an app, run the wizard again from the app's directory.";
+    p.outro(pending ? `Almost done. Finish the steps above, then ${reload} ${again}` : `${done} Start a new session of your agent to load them. ${again}`);
     return 0;
   }
   if (next === "tools") {
     // The skill adds Honeybadger to the app from the new session, so there's no need to run the wizard again
-    const skill = "\nStart a new session of your agent to load Honeybadger's tools. To add Honeybadger to this app, ask it to use the honeybadger-get-started skill.";
-    p.outro((pending ? "Almost done. Finish the steps above." : "Honeybadger is installed.") + skill);
+    const skill = "To add Honeybadger to this app, ask it to use the honeybadger-get-started skill.";
+    p.outro(pending ? `Almost done. Finish the steps above, then ${reload} ${skill}` : `${done} Start a new session of your agent to load them. ${skill}`);
     return 0;
   }
 
@@ -397,7 +403,7 @@ async function wizard(argv) {
   if (agent && maybeApp && !(await changesOk(uncommittedChanges(), confirm))) agent = undefined;
   if (!agent) {
     showPrompt(agents, away, region);
-    p.outro((pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.") + reload);
+    p.outro(pending ? "Almost done. Finish the steps above, then start your agent." : done);
     return 0;
   }
   p.outro(
@@ -479,15 +485,16 @@ function showPrompt(agents, dir, region) {
     p.note(agent.login ? `${command}\n\n${loginLine(agent)}` : command, "Start your agent with");
   } else {
     const names = agents.length <= 3 ? list(agents, "disjunction") : "one of your agents";
-    const logins = agents.filter((a) => a.login).map((a) => `\n\nIn ${a.name}, ${a.login} to log in to Honeybadger.`);
-    p.note(prompt(region) + logins.join(""), `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
+    // Logins are in the summary's "After installing" list
+    p.note(prompt(region), `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
   }
 }
 
-/** The repo files a project run wrote, if any. */
-function showWritten(root, written) {
+/** The repo files a project run wrote, if any. person is whether a person reads it, or an agent. */
+function showWritten(root, written, person) {
   if (written.length === 0) return;
-  p.note(`${projectPaths(root, written).join("\n")}\n\nCommit these files if you want to share this setup with your team.`, "Files written");
+  const share = person ? "Commit these files if you want to share this setup with your team." : "Commit these files to share this setup with the user's team.";
+  p.note(`${projectPaths(root, written).join("\n")}\n\n${share}`, "Files written");
   for (const path of ampWriteMeta(root, written)) {
     p.log.warn(`Amp also wrote ${path}, its own record of the change. Don't commit it: it's for this machine only. To keep git from listing it, add it to .gitignore.`);
   }

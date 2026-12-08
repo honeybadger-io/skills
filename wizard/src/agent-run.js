@@ -70,8 +70,8 @@ export function missingFlags({ agents = [], region, scope, yes }, { agent, tty }
 export function missingFlagsMessage(missing, { agent, tty = false, yes = false, noInput = false, ci = false, given = {}, ids, names }) {
   const lines = {
     agent: `  --agent <id>               The agent to set up. Repeat it to set up more than one: ${ids.join(", ")}.`,
-    region: "  --region <us|eu>           The region of the user's Honeybadger account. Don't guess: EU accounts need eu.",
-    scope: "  --scope <global|project>   global sets it up for all the user's projects. project sets it up for this repository only.",
+    region: "  --region <us|eu>           The Honeybadger account's region. Don't guess: EU accounts need eu.",
+    scope: "  --scope <global|project>   global sets it up for all projects. project sets it up for this project only.",
   };
   const flags = missing.length === 1 ? "this flag" : "these flags";
   const agents = given.agents?.length > 0 ? given.agents.map((id) => `--agent ${id}`) : missing.includes("agent") ? ["--agent <id>"] : [];
@@ -80,7 +80,7 @@ export function missingFlagsMessage(missing, { agent, tty = false, yes = false, 
   const list = missing.map((flag) => lines[flag]);
   if (!agent && tty) {
     return [`With --yes the wizard doesn't ask questions, so it needs ${flags}:`, ...list,
-      `For example: npx @honeybadger-io/wizard@latest ${example}`].join("\n");
+      `For example: npx -y @honeybadger-io/wizard@latest ${example}`].join("\n");
   }
   const plan = yes ? [] : [`The wizard then prints a plan and installs nothing.${agent ? "" : ` To install without a plan, ${noInput || ci ? "" : "as in CI, "}add --yes.`}`];
   if (!agent && (noInput || ci)) {
@@ -92,13 +92,20 @@ export function missingFlagsMessage(missing, { agent, tty = false, yes = false, 
     return [`There's no terminal, so the wizard can't ask questions. Run it again with ${flags}:`, ...list, ...plan,
       `For example: npx -y @honeybadger-io/wizard@latest ${example}`].join("\n");
   }
-  const who = agent.id ? names[agent.id] : "A coding agent";
   const found = agent.ids?.length > 1
-    ? [`It found signs of ${agent.ids.length === 2 ? "both " : ""}${new Intl.ListFormat("en").format(agent.ids.map((id) => names[id]))}.`]
+    ? [`The wizard found signs of ${agent.ids.length === 2 ? "both " : ""}${new Intl.ListFormat("en").format(agent.ids.map((id) => names[id]))}.`]
     : [];
+  // The agent knows its own ID, so it asks the user only for the choices that are theirs
+  const choices = missing.filter((flag) => flag !== "agent").map((flag) => `--${flag}`);
+  const head = !missing.includes("agent")
+    ? `${agent.id ? names[agent.id] : "A coding agent"} started the wizard, so it can't ask questions. Ask the user, then run it again with ${flags}:`
+    : choices.length === 0
+      ? "The wizard can't tell which agent is running it. Run it again with --agent set to your ID."
+      : `The wizard can't tell which agent is running it, and it can't ask questions. Ask the user for ${choices.join(" and ")}, ` +
+        "then run it again with these flags, with --agent set to your ID:";
   return [
     ...found,
-    `${who} started the wizard, so it can't ask questions. Ask the user, then run it again with ${flags}:`,
+    head,
     ...list, ...plan,
     `For example: npx -y @honeybadger-io/wizard@latest ${example}`,
   ].join("\n");

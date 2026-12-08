@@ -32,7 +32,8 @@ export function describe(step, files = {}) {
   return [
     ...(listed ? [`  add-mcp: ${step.name} = ${step.url}`, ...[...paths].map(([path, note]) => `    ${path}${note}`)] : []),
     ...(rest.length > 0 && !listed ? [`  add-mcp: ${step.name} = ${step.url} for ${rest.join(", ")}`] : []),
-    ...(own.length > 0 ? [`  ${ownFile}: ${step.name} = ${step.url} for antigravity${replaces("antigravity")}`] : []),
+    // The wizard writes Antigravity's file itself, so there's no add-mcp
+    ...(own.length > 0 ? [`  ${step.name} = ${step.url}`, `    ${files.antigravity?.path ?? ownFile}${replaces("antigravity")}`] : []),
   ].join("\n");
 }
 
@@ -52,7 +53,10 @@ const indent = (text, spaces) => text.split("\n").map((line) => `${" ".repeat(sp
 export function userSteps(manual, agents, { detail = false, you = false, restart } = {}) {
   const lines = manual.map((step) => {
     if (step.note) return `  - ${step.title}. ${step.note}\n${indent(step.snippet, 6)}`;
-    if (!detail) return `  - ${step.title} (${step.snippet ? "the config is" : "the commands are"} shown after installing)`;
+    if (!detail) {
+      const shown = step.snippet ? "The config is" : step.manual.length === 1 ? "The command is" : "The commands are";
+      return `  - ${step.title}. ${shown} shown after installing.`;
+    }
     return step.snippet
       ? `  - ${step.title}:\n${indent(step.snippet, 6)}`
       : `  - ${step.title} by running:\n${indent(manualCommands(step), 6)}`;
@@ -65,9 +69,11 @@ export function userSteps(manual, agents, { detail = false, you = false, restart
 
 /**
  * The "Then:" line. next is "app" (add Honeybadger to this app next), "tools" (--tools-only) or "noApp" (not an
- * app directory). start, for a person, says how an agent gets started.
+ * app directory). start, for a person, says how an agent gets started. maybeApp is a git repo with no app file,
+ * where a person is asked.
  */
-export function thenLine(next, { you = false, start } = {}) {
+export function thenLine(next, { you = false, start, maybeApp = false } = {}) {
+  if (you && maybeApp) return "Then: the wizard asks whether to start an agent to add Honeybadger here.";
   const later = `To add Honeybadger to an app later, follow ${GUIDE} in that app's directory.`;
   if (next === "app") return you ? `Then: add Honeybadger to this app. ${start}` : `Then: add Honeybadger to this app. After installing, follow ${GUIDE}.`;
   const why = next === "noApp" ? ", because this doesn't look like an app directory" : "";
@@ -102,7 +108,7 @@ export function planText({ version, agents, detected, scope, root, region, steps
     `Region: ${region.toUpperCase()}`,
   ];
   if (auto.length > 0) {
-    lines.push("", "The wizard will run:", ...auto.map((step) => `  ${step.title}\n${indent(describe(step, files), 2)}`));
+    lines.push("", "The wizard would run:", ...auto.map((step) => `  ${step.title}\n${indent(describe(step, files), 2)}`));
   }
   lines.push("", auto.length > 0 ? `After installing, ${who} to:` : `To install, ${who} to:`, ...userSteps(manual, agents, { detail: true, restart, you }));
   if (notes.length > 0) lines.push("", "Notes:", ...notes.map((note) => `  ${note.replaceAll("\n", "\n  ")}`));
