@@ -38,7 +38,7 @@ Prefer to start the agent yourself? Say no, and the wizard prints the prompt to 
 
 Outside an app directory, the wizard doesn't offer to start an agent. In a git repository with no app file, it asks, defaulting to no. To add Honeybadger to an app, run the wizard from the app's directory.
 
-To install only the agent tools, without adding Honeybadger to your app, add `--tools-only`.
+To install only the skills and MCP server, without adding Honeybadger to your app, add `--tools-only`.
 
 To preview a run without changing anything:
 
@@ -58,8 +58,8 @@ npx @honeybadger-io/wizard@latest --dry-run
 --scope <global|project>
                    Set up for all your projects, or just this one
                    (default: ask; required when the wizard can't ask)
---tools-only       Install only the agent tools; don't add Honeybadger to
-                   this app
+--tools-only       Install only the skills and MCP server; don't add
+                   Honeybadger to this app
 --dry-run          Print the plan and change nothing
 --no-input         Never ask questions. If the wizard needs an answer, it
                    lists the missing flags and stops instead of waiting

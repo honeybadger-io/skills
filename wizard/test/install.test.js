@@ -186,7 +186,7 @@ test("the marketplace and skills come from the GitHub repo, or a checkout in tes
 
 const skillsInstall = (steps) => steps.filter((s) => s.cmd?.includes(SKILLS_CLI));
 
-test("other agents get the skills in one skills CLI run, and one MCP step", () => {
+test("other agents get the skills in one skills CLI run, and one add-mcp step, with Antigravity's own", () => {
   const steps = plan(everyone(), "us", { env: {} });
   const installs = skillsInstall(steps);
   assert.equal(installs.length, 1);
@@ -197,8 +197,10 @@ test("other agents get the skills in one skills CLI run, and one MCP step", () =
   ]);
   assert.equal(installs[0].env.DISABLE_TELEMETRY, "1");
   const mcp = steps.filter((s) => s.mcp);
-  assert.equal(mcp.length, 1);
-  assert.deepEqual(mcp[0].mcp, AGENTS.filter((a) => a.mcp).map((a) => a.mcp));
+  assert.equal(mcp.length, 2);
+  assert.deepEqual(mcp[0].mcp, AGENTS.filter((a) => a.mcp && a.id !== "antigravity").map((a) => a.mcp));
+  assert.deepEqual(mcp[1].mcp, ["antigravity"]);
+  assert.equal(mcp[1].title, "Adding the MCP server to Antigravity CLI");
   assert.ok(steps.some((s) => s.cmd?.join(" ") === `amp mcp add honeybadger ${MCP_URLS.us}`));
 });
 
@@ -365,13 +367,13 @@ test("with the shared folder, installed plugins are removed after the skills and
   const removal = steps.find((s) => s.cmd?.includes("remove"));
   assert.equal(removal.optional, true);
   assert.equal(steps.find((s) => s.info).info,
-    "Codex and Pi share ~/.agents/skills with Cursor, so they skip their plugins to avoid loading the skills twice.");
+    "Codex and Pi share ~/.agents/skills with Cursor, so the wizard doesn't install their plugins, which would load the skills twice.");
 });
 
 test("found skills keep a plugin agent on the shared folder, and say how to switch", () => {
   const steps = plan(on("codex"), "us", { state: { sharedSkills: ["honeybadger-alarms"], plugins: { codex: { installed: false } } }, env: {} });
   assert.deepEqual(cmds(steps).map((c) => c.split(" ")[0]), ["npx"]);
-  assert.match(steps.find((s) => s.info).info, /^Codex reads the Honeybadger skills already in ~\/\.agents\/skills, so it skips the plugin to avoid loading them twice\.\nTo use the plugin, delete the honeybadger-\* folders there/);
+  assert.match(steps.find((s) => s.info).info, /^Codex reads the Honeybadger skills already in ~\/\.agents\/skills, so the wizard doesn't install its plugin, which would load them twice\.\nTo use the plugin, delete the honeybadger-\* folders there/);
 });
 
 test("an agent that isn't picked but has the plugin is switched too, keeping its region", () => {
@@ -546,7 +548,7 @@ test("a plugin agent without its CLI says why it uses ~/.agents/skills, and what
   const pi = { ...findAgent("pi"), bin: undefined };
   assert.equal(info([...on("claude", "codex"), pi]),
     "Pi isn't on the PATH, so the wizard can't install its plugin. It uses ~/.agents/skills instead.\n" +
-    "Codex reads that folder too, so it skips the plugin to avoid loading the skills twice.");
+    "Codex reads that folder too, so the wizard doesn't install its plugin, which would load the skills twice.");
   assert.equal(info([pi]),
     "Pi isn't on the PATH, so the wizard can't install its plugin. It uses ~/.agents/skills instead.");
   assert.equal(info([{ ...findAgent("codex"), bin: undefined }, pi]),
@@ -648,7 +650,8 @@ test("project scope gives Antigravity CLI .agents/skills and .agents/mcp_config.
   const steps = project(on("antigravity", "cursor"), "eu");
   assert.deepEqual(skillsInstall(steps)[0].cmd.slice(5), ["--agent", "antigravity-cli", "cursor", "--skill", "*", "--yes"]);
   const mcp = steps.filter((s) => s.mcp);
-  assert.deepEqual(mcp.map(({ mcp, local, url }) => ({ mcp, local, url })), [{ mcp: ["antigravity", "cursor"], local: true, url: MCP_URLS.eu }]);
+  assert.deepEqual(mcp.map(({ mcp, local, url }) => ({ mcp, local, url })),
+    [{ mcp: ["cursor"], local: true, url: MCP_URLS.eu }, { mcp: ["antigravity"], local: true, url: MCP_URLS.eu }]);
 });
 
 test("addMcpServer writes Antigravity's project config, keeping its other servers and comments", () => {
@@ -1226,21 +1229,9 @@ const wizard = (args, { home = tmp(), cwd = tmp() } = {}) => {
 };
 
 test("the wizard doesn't say Honeybadger is installed when steps are left for the user", () => {
-  const app = () => {
-    const dir = tmp();
-    writeFileSync(join(dir, "package.json"), "{}");
-    return dir;
-  };
-  const flags = ["--yes", "--region", "us", "--scope", "global", "--agent", "claude"];
-  const cases = [
-    [flags, app(), "Almost done. Finish the steps above, then start your agent."],
-    [[...flags, "--tools-only"], app(), "Almost done. Finish the steps above.\nStart a new session of your agent to load Honeybadger's tools. To add Honeybadger to this app, ask it to use the honeybadger-get-started skill."],
-    [flags, tmp(), "Almost done. Finish the steps above. Then, to add Honeybadger to an app, run the wizard again from the app's directory."],
-  ];
-  for (const [args, cwd, outro] of cases) {
-    const out = wizard(args, { cwd });
-    assert.match(out, /claude plugin install/);
-    assert.ok(out.includes(outro), outro);
-    assert.doesNotMatch(out, /Honeybadger is installed/);
-  }
+  // Without a terminal the run is worded like an agent's: next steps, not a person's closing message
+  const out = wizard(["--yes", "--region", "us", "--scope", "global", "--agent", "claude"]);
+  assert.match(out, /claude plugin install/);
+  assert.match(out, /Honeybadger's setup for Claude Code, for all projects, in the US region isn't finished/);
+  assert.doesNotMatch(out, /are installed/);
 });

@@ -260,7 +260,7 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
         `${one(noCli, "its plugin", "their plugins")}. ${one(noCli, "It uses", "They use")} ~/.agents/skills instead.`);
     }
     if (switched.length > 0) {
-      const skip = `${one(switched, "it skips the plugin", "they skip their plugins")} to avoid loading`;
+      const skip = `the wizard doesn't install ${one(switched, "its plugin", "their plugins")}, which would load`;
       if (noCli.length > 0) {
         why.push(`${list(switched)} ${one(switched, "reads", "read")} that folder too, so ${skip} the skills twice.`);
       } else if (needs.length > 0) {
@@ -297,8 +297,9 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
     // starts a browser login and waits for it, which the wizard can't show.
     steps.push({ info: "Codex's config.toml has comments. Adding the MCP server rewrites the file without them, so copy any comments to keep first." });
   }
-  if (mcp.length > 0) {
-    steps.push({ title: `Adding ${server} to ${list(mcp)}`, mcp: mcp.map((agent) => agent.mcp), name: "honeybadger", url });
+  // The wizard writes Antigravity's config itself, so it gets its own step
+  for (const group of splitAntigravity(mcp)) {
+    steps.push({ title: `Adding ${server} to ${list(group)}`, mcp: group.map((agent) => agent.mcp), name: "honeybadger", url });
   }
   if (!shared && byId.copilot?.bin) {
     // The README's Copilot setup: the plugin's server for US, honeybadger-eu in its place for EU
@@ -448,10 +449,10 @@ function projectSteps(agents, region, { root, cwd, state, env }) {
   // add-mcp won't create .mcp.json beside .github/mcp.json: Copilot would stop reading the latter.
   const shadowed = projectFiles.githubMcp && !projectFiles.mcpJson;
   const mcp = agents.filter((agent) => (agent.projectMcp ?? agent.mcp) && !(shadowed && agent.id === "claude"));
-  if (mcp.length > 0) {
+  for (const group of splitAntigravity(mcp)) {
     steps.push({
-      title: `Adding ${server} to ${list(mcp)}`,
-      mcp: mcp.map((agent) => agent.projectMcp ?? agent.mcp),
+      title: `Adding ${server} to ${list(group)}`,
+      mcp: group.map((agent) => agent.projectMcp ?? agent.mcp),
       name: "honeybadger",
       url,
       local: true,
@@ -580,6 +581,12 @@ function copilotUsSteps(servers, copilotDisabled, group) {
       optional: true, group, command: ["copilot", "mcp", "remove", COPILOT_EU_SERVER] });
   }
   return steps;
+}
+
+/** agents as add-mcp's group and Antigravity CLI, whose config the wizard writes itself, leaving out empty ones. */
+function splitAntigravity(agents) {
+  return [agents.filter((agent) => agent.id !== "antigravity"), agents.filter((agent) => agent.id === "antigravity")]
+    .filter((group) => group.length > 0);
 }
 
 function list(agents) {
