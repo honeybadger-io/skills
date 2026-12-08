@@ -14,8 +14,10 @@ const wizard = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
 const ids = AGENTS.map((agent) => agent.id);
 const names = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
 
-// Tests may run inside an agent, so the wizard runs without its variables.
-const clean = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([key]) => !AGENT_SIGNS.includes(key)));
+// Tests may run inside an agent or in CI, so the wizard runs without the variables it reads. A test that needs
+// one sets it.
+const WIZARD_ENV = [...AGENT_SIGNS, "CI", "HONEYBADGER_WIZARD_MARKETPLACE"];
+const clean = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([key]) => !WIZARD_ENV.includes(key)));
 
 /**
  * A PATH with node and git and no agent CLIs, so a run can't find and change the real setup of an agent installed
@@ -296,11 +298,11 @@ test("a script's plan says the approved command starts an agent in a terminal", 
   writeFileSync(join(bin, "opencode"), "#!/bin/sh\nexit 0\n");
   chmodSync(join(bin, "opencode"), 0o755);
   const args = ["--agent", "opencode", "--region", "us", "--scope", "global"];
-  const result = run(args, { path: bin, env: { CI: "" } });
+  const result = run(args, { path: bin });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /\nThen: add Honeybadger to this app\. Run in a terminal, the command below starts OpenCode to do it\. Otherwise, follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\.\n/);
   // Not when an agent runs it, which never starts another, with --tools-only, or with --no-input, which the command keeps
-  for (const [extra, env] of [[[], { OPENCODE: "1", CI: "" }], [["--tools-only"], { CI: "" }], [["--no-input"], { CI: "" }]]) {
+  for (const [extra, env] of [[[], { OPENCODE: "1" }], [["--tools-only"], {}], [["--no-input"], {}]]) {
     const other = run([...args, ...extra], { path: bin, env });
     assert.doesNotMatch(other.stdout, /Run in a terminal/);
   }

@@ -92,7 +92,7 @@ function runTty(args, steps, { app = true, dirty = false, env: extra = {} } = {}
     spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "app"], { cwd, env: gitEnv });
   }
   const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !AGENT_SIGNS.includes(key) && key !== "CI")),
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !AGENT_SIGNS.includes(key) && key !== "CI" && key !== "HONEYBADGER_WIZARD_MARKETPLACE")),
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share"),
     XDG_CACHE_HOME: join(home, ".cache"), PATH: bin, TERM: "xterm", ...extra,
   };

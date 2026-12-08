@@ -1205,7 +1205,9 @@ test("runStep runs a command in the step's directory and reports its failure wit
 
 // The whole wizard, with no agent CLIs on PATH
 
-const withoutAgent = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !AGENT_SIGNS.includes(key)));
+// Without the variables an agent running the tests sets, and a marketplace override. CI is set below.
+const withoutAgent = (env) => Object.fromEntries(Object.entries(env)
+  .filter(([key]) => !AGENT_SIGNS.includes(key) && key !== "HONEYBADGER_WIZARD_MARKETPLACE"));
 
 const wizard = (args, { home = tmp(), cwd = tmp() } = {}) => {
   const bin = fileURLToPath(new URL("../bin/wizard.js", import.meta.url));
