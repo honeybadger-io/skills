@@ -224,13 +224,15 @@ async function wizard(argv) {
   const notes = [];
   // Files change here when an agent adds Honeybadger to the app, and in project scope, where the wizard writes
   // them. A person is asked about the first; a plan notes both.
-  const checkChanges = (next === "app" && asking) || (plain && project);
+  const checkChanges = (next === "app" && (asking || plain)) || (plain && project);
   const changes = checkChanges ? uncommittedChanges() : [];
   if (plain) {
     if (changes?.length > 0) {
-      notes.push(next === "app"
-        ? "This repository has uncommitted changes. The wizard will write files in it, and adding Honeybadger to this app will edit more. The user may want to commit or stash them first."
-        : "This repository has uncommitted changes, and the wizard will write files in it. The user may want to commit or stash them first.");
+      notes.push(!project
+        ? "This repository has uncommitted changes, and adding Honeybadger to this app will edit files in it. The user may want to commit or stash them first."
+        : next === "app"
+          ? "This repository has uncommitted changes. The wizard will write files in it, and adding Honeybadger to this app will edit more. The user may want to commit or stash them first."
+          : "This repository has uncommitted changes, and the wizard will write files in it. The user may want to commit or stash them first.");
     }
   } else if (changes === null) {
     p.log.warn(`git didn't say whether you have uncommitted changes in ${GIT_TIMEOUT / 1000} seconds. Your agent will edit files here.`);
@@ -304,7 +306,9 @@ async function wizard(argv) {
     const found = launchable(agents);
     const command = auto.length === 0 ? undefined : [
       "npx", "-y", `@honeybadger-io/wizard@${version}`, ...agents.flatMap((agent) => ["--agent", agent.id]),
-      "--region", region, "--scope", scope, ...(toolsOnly ? ["--tools-only"] : []), ...(noInput ? ["--no-input"] : []), "--yes",
+      "--region", region, "--scope", scope, ...(toolsOnly ? ["--tools-only"] : []),
+      // In CI too, so the approved run never starts an agent, wherever it runs
+      ...(noInput || ci ? ["--no-input"] : []), "--yes",
     ];
     // Run in a terminal, the approved command starts an agent after installing, unless an agent runs it, it has
     // --no-input, or it's in CI

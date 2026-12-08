@@ -438,3 +438,19 @@ test("the plan's install command keeps --no-input, so the approved run can't sta
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /--agent cursor --region us --scope global --no-input --yes\n/);
 });
+
+test("a global plan in an app notes uncommitted changes, except with --tools-only", () => {
+  // run() leaves package.json uncommitted
+  const result = run(["--agent", "other", "--region", "us", "--scope", "global"]);
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /\n  This repository has uncommitted changes, and adding Honeybadger to this app will edit files in it\. The user may want to commit or stash them first\.\n/);
+  assert.doesNotMatch(result.stdout, /the wizard will write files/);
+  const tools = run(["--agent", "other", "--region", "us", "--scope", "global", "--tools-only"]);
+  assert.doesNotMatch(tools.stdout, /uncommitted/);
+});
+
+test("in CI, the plan's install command has --no-input", () => {
+  const result = run(["--agent", "cursor", "--region", "us", "--scope", "global"], { env: { CI: "true" } });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /--agent cursor --region us --scope global --no-input --yes\n/);
+});
