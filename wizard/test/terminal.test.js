@@ -80,7 +80,7 @@ function runTty(args, steps, { app = true, dirty = false, env: extra = {} } = {}
   const git = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
   if (git) symlinkSync(git, join(bin, "git"));
   writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
-  writeFileSync(join(bin, "opencode"), `#!/bin/sh\ntouch ${JSON.stringify(join(home, "started"))}\nexit 0\n`);
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\n: > ${JSON.stringify(join(home, "started"))}\nexit 0\n`);
   for (const name of ["npx", "opencode"]) chmodSync(join(bin, name), 0o755);
   if (app) writeFileSync(join(cwd, "package.json"), "{}");
   const gitEnv = { HOME: home, PATH: bin, GIT_CONFIG_NOSYSTEM: "1" };
@@ -190,4 +190,9 @@ test("a person's --dry-run of a project outside an app warns without asking", { 
   assert.match(result.out, /This doesn't look like an app directory\./);
   assert.doesNotMatch(result.out, /Set up Honeybadger for this project anyway\?/);
   assert.equal(result.status, 0);
+});
+
+test("--yes at a terminal starts the agent, so the tests that say it didn't can fail", { skip }, () => {
+  const result = runTty(["--yes", "--agent", "opencode", "--region", "us", "--scope", "global"], [["Starting OpenCode", ""]]);
+  assert.ok(result.started, `didn't start OpenCode:\n${result.out}`);
 });

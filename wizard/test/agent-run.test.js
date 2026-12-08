@@ -347,7 +347,7 @@ test("an agent run installs, never starts an agent, and ends with the next steps
   const bin = tmp();
   const started = join(bin, "started");
   writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
-  writeFileSync(join(bin, "opencode"), `#!/bin/sh\ntouch ${JSON.stringify(started)}\nexit 0\n`);
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\n: > ${JSON.stringify(started)}\nexit 0\n`);
   for (const name of ["npx", "opencode"]) chmodSync(join(bin, name), 0o755);
   const result = run(["--agent", "opencode", "--region", "eu", "--scope", "global", "--yes"],
     { env: { OPENCODE: "1" }, path: bin });
@@ -362,7 +362,7 @@ test("an agent run that sets up Antigravity CLI doesn't start it, and says how t
   const bin = tmp();
   const started = join(bin, "started");
   writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
-  writeFileSync(join(bin, "agy"), `#!/bin/sh\ntouch ${JSON.stringify(started)}\nexit 0\n`);
+  writeFileSync(join(bin, "agy"), `#!/bin/sh\n: > ${JSON.stringify(started)}\nexit 0\n`);
   for (const name of ["npx", "agy"]) chmodSync(join(bin, name), 0o755);
   const result = run(["--agent", "antigravity", "--region", "us", "--scope", "global", "--yes"],
     { env: { CLAUDECODE: "1" }, path: bin });
@@ -386,7 +386,7 @@ test("--yes without a terminal or an agent installs, and never starts an agent",
   const bin = tmp();
   const started = join(bin, "started");
   writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
-  writeFileSync(join(bin, "opencode"), `#!/bin/sh\ntouch ${JSON.stringify(started)}\nexit 0\n`);
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\n: > ${JSON.stringify(started)}\nexit 0\n`);
   for (const name of ["npx", "opencode"]) chmodSync(join(bin, name), 0o755);
   const result = run(["--agent", "opencode", "--region", "us", "--scope", "global", "--yes"], { path: bin });
   assert.equal(result.status, 0, result.out);
@@ -437,6 +437,16 @@ test("the plan's install command keeps --no-input, so the approved run can't sta
   const result = run(["--agent", "cursor", "--region", "us", "--scope", "global", "--no-input"]);
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /--agent cursor --region us --scope global --no-input --yes\n/);
+});
+
+test("the stand-in agents leave their marker with the tests' PATH, which has no touch", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  const started = join(bin, "started");
+  writeFileSync(join(bin, "opencode"), `#!/bin/sh\n: > ${JSON.stringify(started)}\nexit 0\n`);
+  chmodSync(join(bin, "opencode"), 0o755);
+  const result = spawnSync(join(bin, "opencode"), [], { env: { PATH: toolsPath() } });
+  assert.equal(result.status, 0, String(result.stderr));
+  assert.ok(existsSync(started));
 });
 
 test("a global plan in an app notes uncommitted changes, except with --tools-only", () => {
