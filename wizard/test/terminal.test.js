@@ -139,7 +139,8 @@ test("a person's --dry-run asks the questions, warns about uncommitted changes w
 test("a person's --tools-only run installs without offering to start an agent", { skip }, () => {
   const result = runTty(["--tools-only"], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]]);
   assert.match(result.out, /Then: nothing else\./);
-  assert.match(result.out, /Honeybadger is installed\. To add it to this app, run the wizard again without --tools-only\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
+  assert.match(result.out, /Honeybadger is installed\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\. To add Honeybadger to this app, ask it to use the honeybadger-get-started skill\./);
+  assert.equal(result.out.match(/Start a new session/g).length, 1);
   assert.doesNotMatch(result.out, /Start OpenCode|uncommitted/);
   assert.equal(result.status, 0);
   assert.ok(!result.started, "started OpenCode");

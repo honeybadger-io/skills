@@ -1234,7 +1234,7 @@ test("the wizard doesn't say Honeybadger is installed when steps are left for th
   const flags = ["--yes", "--region", "us", "--scope", "global", "--agent", "claude"];
   const cases = [
     [flags, app(), "Almost done. Finish the steps above, then start your agent."],
-    [[...flags, "--tools-only"], app(), "Almost done. Finish the steps above. Then, to add Honeybadger to this app, run the wizard again without --tools-only."],
+    [[...flags, "--tools-only"], app(), "Almost done. Finish the steps above.\nStart a new session of your agent to load Honeybadger's tools. To add Honeybadger to this app, ask it to use the honeybadger-get-started skill."],
     [flags, tmp(), "Almost done. Finish the steps above. Then, to add Honeybadger to an app, run the wizard again from the app's directory."],
   ];
   for (const [args, cwd, outro] of cases) {

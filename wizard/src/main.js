@@ -395,8 +395,9 @@ async function wizard(argv) {
     return 0;
   }
   if (next === "tools") {
-    const again = "run the wizard again without --tools-only.";
-    p.outro((pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to this app, ${again}` : `Honeybadger is installed. To add it to this app, ${again}`) + reload);
+    // The skill adds Honeybadger to the app from the new session, so there's no need to run the wizard again
+    const skill = "\nStart a new session of your agent to load Honeybadger's tools. To add Honeybadger to this app, ask it to use the honeybadger-get-started skill.";
+    p.outro((pending ? "Almost done. Finish the steps above." : "Honeybadger is installed.") + skill);
     return 0;
   }
 
