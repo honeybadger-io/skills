@@ -68,9 +68,10 @@ const skip = process.platform === "win32" || python.status !== 0 ? "needs python
 
 /**
  * Runs the wizard in a pseudo-terminal in a throwaway home. steps are [pattern, key] pairs. With app, cwd is a
- * committed git repo with package.json. bin holds a stand-in npx and OpenCode, so a run can install and start one.
+ * committed git repo with package.json. bin holds a stand-in npx and OpenCode, so a run can install and start one,
+ * and with claude a stand-in Claude Code.
  */
-function runTty(args, steps, { app = true, dirty = false, env: extra = {} } = {}) {
+function runTty(args, steps, { app = true, dirty = false, claude = false, env: extra = {} } = {}) {
   const home = tmp();
   const cwd = join(home, "app");
   mkdirSync(cwd);
@@ -82,6 +83,11 @@ function runTty(args, steps, { app = true, dirty = false, env: extra = {} } = {}
   writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
   writeFileSync(join(bin, "opencode"), `#!/bin/sh\n: > ${JSON.stringify(join(home, "started"))}\nexit 0\n`);
   for (const name of ["npx", "opencode"]) chmodSync(join(bin, name), 0o755);
+  if (claude) {
+    // Claude Code's plugin and marketplace lists, empty
+    writeFileSync(join(bin, "claude"), "#!/bin/sh\necho '[]'\n");
+    chmodSync(join(bin, "claude"), 0o755);
+  }
   if (app) writeFileSync(join(cwd, "package.json"), "{}");
   const gitEnv = { HOME: home, PATH: bin, GIT_CONFIG_NOSYSTEM: "1" };
   spawnSync("git", ["init", "-q"], { cwd, env: gitEnv });
@@ -131,7 +137,7 @@ test("a person's --dry-run asks the questions, warns about uncommitted changes w
 test("a person's --tools-only run installs without offering to start an agent", { skip }, () => {
   const result = runTty(["--tools-only"], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]]);
   assert.match(result.out, /Then: nothing else\./);
-  assert.match(result.out, /Honeybadger is installed\. To add it to this app, run the wizard again without --tools-only\./);
+  assert.match(result.out, /Honeybadger is installed\. To add it to this app, run the wizard again without --tools-only\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
   assert.doesNotMatch(result.out, /Start OpenCode|uncommitted/);
   assert.equal(result.status, 0);
   assert.ok(!result.started, "started OpenCode");
@@ -141,7 +147,7 @@ test("outside an app, a person's global run installs and says to run the wizard 
   const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]], { app: false });
   assert.doesNotMatch(result.out, /doesn't look like an app directory\.\n|Set up Honeybadger for this project anyway/);
   assert.match(result.out, /Then: nothing else, because this doesn't look like an app directory\./);
-  assert.match(result.out, /Honeybadger is installed\. To add it to an app, run the wizard again from the app's directory\./);
+  assert.match(result.out, /Honeybadger is installed\. To add it to an app, run the wizard again from the app's directory\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
   assert.ok(!result.started, "started OpenCode");
 });
 
@@ -173,6 +179,7 @@ test("--no-input --yes at a terminal installs and never starts an agent", { skip
   const result = runTty(["--no-input", "--yes", "--agent", "opencode", "--region", "us", "--scope", "global"], [["Honeybadger is installed", ""]]);
   assert.match(result.out, /Then: add Honeybadger to this app\. The wizard shows how to start your agent to do it\./);
   assert.match(result.out, /Start your agent with/);
+  assert.match(result.out, /Honeybadger is installed\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
   assert.doesNotMatch(result.out, /Start OpenCode to add|Starting OpenCode/);
   assert.equal(result.status, 0);
   assert.ok(!result.started, "started OpenCode");
@@ -195,4 +202,10 @@ test("a person's --dry-run of a project outside an app warns without asking", { 
 test("--yes at a terminal starts the agent, so the tests that say it didn't can fail", { skip }, () => {
   const result = runTty(["--yes", "--agent", "opencode", "--region", "us", "--scope", "global"], [["Starting OpenCode", ""]]);
   assert.ok(result.started, `didn't start OpenCode:\n${result.out}`);
+});
+
+test("a person setting up Claude Code isn't told to restart it in the summary", { skip }, () => {
+  const result = runTty(["--dry-run", "--agent", "claude", "--region", "us", "--scope", "global"], [["Dry run: nothing was changed\\.", ""]], { claude: true });
+  assert.match(result.out, /Installing the Honeybadger plugin in Claude Code/);
+  assert.doesNotMatch(result.out, /restart it to load/);
 });

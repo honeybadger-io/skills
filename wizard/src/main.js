@@ -318,7 +318,7 @@ async function wizard(argv) {
         ? `Then: add Honeybadger to this app. Run in a terminal, the command below starts ${found[0].name} to do it. Otherwise, follow ${GUIDE}.`
         : thenLine(next);
     console.log(planText({
-      version, agents, detected, scope, root, region, steps, notes: [...infos, ...notes], then, command, cwd: process.cwd(), restart, files, you,
+      version, agents, detected, scope, root, region, steps, notes: [...infos, ...notes], then, command, cwd: process.cwd(), restart: you ? undefined : restart, files, you,
     }));
     return 0;
   }
@@ -326,7 +326,8 @@ async function wizard(argv) {
   for (const info of infos) p.log.info(info);
   if (auto.length > 0 || manual.length > 0) {
     const then = thenLine(next, { you: !runner, start: startLine(agents, { yes, tty }) });
-    const extras = summaryExtras({ manual, agents, then, restart, you: !runner });
+    // A person who doesn't start an agent is told to start a new session at the end instead
+    const extras = summaryExtras({ manual, agents, then, restart: runner ? restart : undefined, you: !runner });
     const body = [...auto.map((step) => `${step.title}\n${describe(step, files)}`), extras].join("\n\n");
     p.note(body, project ? "Installation summary for this project" : "Installation summary");
     if (!dryRun && asking && auto.length > 0) {
@@ -363,7 +364,7 @@ async function wizard(argv) {
       p.note(manualCommands(step), `${step.title} by running`);
     }
   }
-  if (restart && !dryRun) p.log.info(restart);
+  if (runner && restart && !dryRun) p.log.info(restart);
 
   // Steps the wizard left to the user: without them, an agent may not have the skills or the MCP server yet.
   const pending = manual.length > 0 || skipped.length > 0;
@@ -381,14 +382,16 @@ async function wizard(argv) {
     return 0;
   }
 
+  // Agents load new skills and MCP servers only in a new session
+  const reload = "\nStart a new session of your agent to load Honeybadger's tools.";
   if (next === "noApp" || (next === "tools" && !inApp)) {
     const again = "run the wizard again from the app's directory.";
-    p.outro(pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to an app, ${again}` : `Honeybadger is installed. To add it to an app, ${again}`);
+    p.outro((pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to an app, ${again}` : `Honeybadger is installed. To add it to an app, ${again}`) + reload);
     return 0;
   }
   if (next === "tools") {
     const again = "run the wizard again without --tools-only.";
-    p.outro(pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to this app, ${again}` : `Honeybadger is installed. To add it to this app, ${again}`);
+    p.outro((pending ? `Almost done. Finish the steps above. Then, to add Honeybadger to this app, ${again}` : `Honeybadger is installed. To add it to this app, ${again}`) + reload);
     return 0;
   }
 
@@ -396,7 +399,7 @@ async function wizard(argv) {
   const agent = await pickLaunch(agents, { yes, tty });
   if (!agent) {
     showPrompt(agents, away, region);
-    p.outro(pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.");
+    p.outro((pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.") + reload);
     return 0;
   }
   p.outro(

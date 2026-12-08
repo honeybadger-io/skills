@@ -464,3 +464,12 @@ test("in CI, the plan's install command has --no-input", () => {
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /--agent cursor --region us --scope global --no-input --yes\n/);
 });
+
+test("an agent's plan for Claude Code keeps the restart line", { skip: process.platform === "win32" }, () => {
+  const bin = tmp();
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\necho '[]'\n");
+  chmodSync(join(bin, "claude"), 0o755);
+  const result = run(["--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" }, path: bin });
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /\n  - If Claude Code is already open, restart it to load the plugin's MCP server\.\n/);
+});
