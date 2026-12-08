@@ -24,6 +24,9 @@ const SIGNS = [
   { id: "amp", test: (env) => env.AGENT === "amp" },
   // earendil-works/pi: packages/coding-agent/src/cli/setup.ts
   { id: "pi", test: (env) => env.PI_CODING_AGENT === "true" },
+  // Observed in agy's commands (it also sets ANTIGRAVITY_CONVERSATION_ID); not documented. agy runs commands in a
+  // terminal, so like Codex it counts with one.
+  { id: "antigravity", test: (env) => Boolean(env.ANTIGRAVITY_AGENT) },
   // Proposed for any agent (agentsmd/agents.md#136); Pi and OpenCode set it. Claude Code sets it without
   // documenting where, so like CLAUDECODE it counts only without a terminal.
   { id: undefined, test: (env, tty) => Boolean(env.AI_AGENT) && !tty },
@@ -31,7 +34,7 @@ const SIGNS = [
 
 /** Every variable in SIGNS, for tests that clear them. */
 export const AGENT_SIGNS = ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CODEX_THREAD_ID", "CODEX_CI", "CURSOR_AGENT",
-  "OPENCODE", "GEMINI_CLI", "COPILOT_CLI", "COPILOT_AGENT_SESSION_ID", "AGENT", "PI_CODING_AGENT", "AI_AGENT"];
+  "OPENCODE", "GEMINI_CLI", "COPILOT_CLI", "COPILOT_AGENT_SESSION_ID", "AGENT", "PI_CODING_AGENT", "ANTIGRAVITY_AGENT", "AI_AGENT"];
 
 /**
  * The coding agent running the wizard, or undefined if none is. ids are the known agents whose signs matched, and

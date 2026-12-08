@@ -70,7 +70,7 @@ const skip = process.platform === "win32" || python.status !== 0 ? "needs python
  * Runs the wizard in a pseudo-terminal in a throwaway home. steps are [pattern, key] pairs. With app, cwd is a
  * committed git repo with package.json. bin holds a stand-in npx and OpenCode, so a run can install and start one.
  */
-function runTty(args, steps, { app = true, dirty = false } = {}) {
+function runTty(args, steps, { app = true, dirty = false, env: extra = {} } = {}) {
   const home = tmp();
   const cwd = join(home, "app");
   mkdirSync(cwd);
@@ -94,7 +94,7 @@ function runTty(args, steps, { app = true, dirty = false } = {}) {
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !AGENT_SIGNS.includes(key) && key !== "CI")),
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share"),
-    XDG_CACHE_HOME: join(home, ".cache"), PATH: bin, TERM: "xterm",
+    XDG_CACHE_HOME: join(home, ".cache"), PATH: bin, TERM: "xterm", ...extra,
   };
   const spec = { cwd, argv: [process.execPath, wizard, ...args], env, steps };
   const result = spawnSync("python3", ["-c", DRIVER, JSON.stringify(spec)], { encoding: "utf8", timeout: 120_000 });
@@ -152,4 +152,11 @@ test("a person's --dry-run --yes prints the plan to them", { skip }, () => {
   assert.match(result.out, /To install it, run this in .*app:\r?\n  npx -y @honeybadger-io\/wizard@\S+ --agent opencode --region us --scope global --yes/);
   assert.doesNotMatch(result.out, /Show the user/);
   assert.ok(!result.started, "started OpenCode");
+});
+
+test("inside Antigravity CLI, which runs commands in a terminal, the wizard lists flags instead of asking", { skip }, () => {
+  const result = runTty([], [["started the wizard", ""]], { env: { ANTIGRAVITY_AGENT: "1" } });
+  assert.match(result.out, /Antigravity CLI started the wizard, so it can't ask questions\./);
+  assert.doesNotMatch(result.out, /Which Honeybadger region/);
+  assert.equal(result.status, 2);
 });

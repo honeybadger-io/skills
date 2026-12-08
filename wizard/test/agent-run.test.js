@@ -68,6 +68,7 @@ test("detectAgent finds each agent by the variables it sets in its commands", ()
     [{ COPILOT_AGENT_SESSION_ID: "abc" }, "copilot"],
     [{ AGENT: "amp" }, "amp"],
     [{ PI_CODING_AGENT: "true" }, "pi"],
+    [{ ANTIGRAVITY_AGENT: "1" }, "antigravity"],
   ];
   for (const [env, id] of cases) assert.deepEqual(detectAgent(env, false), { id, ids: [id] }, JSON.stringify(env));
   // AGENT_SIGNS, which tests clear, covers every variable
@@ -85,6 +86,8 @@ test("detectAgent counts CLAUDECODE and AI_AGENT only without a terminal, and th
   // Codex runs commands in a terminal
   assert.deepEqual(detectAgent({ CODEX_CI: "1", CODEX_THREAD_ID: "x" }, true), { id: "codex", ids: ["codex"] });
   assert.deepEqual(detectAgent({ GEMINI_CLI: "1" }, true), { id: "gemini", ids: ["gemini"] });
+  // agy runs commands in a terminal too
+  assert.deepEqual(detectAgent({ ANTIGRAVITY_AGENT: "1" }, true), { id: "antigravity", ids: ["antigravity"] });
   // Codex started from Claude Code has signs of both, so neither is assumed
   assert.deepEqual(detectAgent({ CLAUDECODE: "1", CODEX_THREAD_ID: "x" }, false), { id: undefined, ids: ["claude", "codex"] });
   // AI_AGENT beside a known agent's sign is that agent
