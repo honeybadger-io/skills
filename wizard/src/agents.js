@@ -348,7 +348,7 @@ export function plan(agents, region, { scope = "global", root, cwd = root, state
 
   if (byId.pi) {
     // As in the README's Pi setup
-    steps.push({ title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]] });
+    steps.push({ title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]], loginFor: "pi" });
   }
 
   if (byId.amp && !byId.amp.bin) {
@@ -479,7 +479,7 @@ function projectSteps(agents, region, { root, cwd, state, env }) {
   }
 
   if (byId.pi) {
-    steps.push({ title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]] });
+    steps.push({ title: "Log in to Honeybadger in Pi", manual: [["pi", "mcp", "login", "honeybadger"]], loginFor: "pi" });
   }
 
   // amp mcp add refuses an existing name. amp mcp remove has no --workspace flag: it checks the project's

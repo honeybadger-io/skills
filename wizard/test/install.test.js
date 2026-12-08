@@ -1026,7 +1026,8 @@ test("project scope refuses a project root that is the home directory", () => {
     result = err;
   }
   assert.equal(result?.status, 1);
-  assert.match(result.stdout + result.stderr, /home directory/);
+  assert.match(result.stdout + result.stderr,
+    /The wizard won't set up one project here, because this project's root is your home directory\.\nRun the wizard in your app's directory, or set up all projects with --scope global\./);
 });
 
 // The step loop
@@ -1232,6 +1233,7 @@ test("the wizard doesn't say Honeybadger is installed when steps are left for th
   // Without a terminal the run is worded like an agent's: next steps, not a person's closing message
   const out = wizard(["--yes", "--region", "us", "--scope", "global", "--agent", "claude"]);
   assert.match(out, /claude plugin install/);
-  assert.match(out, /Honeybadger's setup for Claude Code, for all projects, in the US region isn't finished/);
+  // Claude Code's CLI is missing, so nothing was installed
+  assert.match(out, /Honeybadger isn't set up for Claude Code yet \(all projects, US region\)/);
   assert.doesNotMatch(out, /are installed/);
 });
