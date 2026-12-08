@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0...wizard/v0.2.0) (2026-12-08)
+
+
+### Features
+
+* **wizard:** show a plan before installing, and add --tools-only ([#49](https://github.com/honeybadger-io/skills/issues/49)) ([c3cbe74](https://github.com/honeybadger-io/skills/commit/c3cbe74b9aa388b454dd13227a0b680a89d2b36c))
+
+
+### Bug Fixes
+
+* **wizard:** make the wizard's wording consistent across runs ([#50](https://github.com/honeybadger-io/skills/issues/50)) ([39faf7d](https://github.com/honeybadger-io/skills/commit/39faf7d51677649b4af983f3da92df5aee720b9c))
+* **wizard:** show the npx command with the latest tag ([1a8ed65](https://github.com/honeybadger-io/skills/commit/1a8ed652746ab7483c5bc612fae69584da7dfb8a))
+
 ## [0.1.0](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0-rc.3...wizard/v0.1.0) (2026-12-03)
 
 
