@@ -254,7 +254,7 @@ test("the plan's install command pins this version and keeps every flag", () => 
 test("a detected agent is the default --agent, and the plan says so", () => {
   const result = run(["--region", "us", "--scope", "global", "--dry-run", "--yes"], { env: { OPENCODE: "1" } });
   assert.equal(result.status, 0, result.out);
-  assert.match(result.stdout, /Agents: OpenCode, which is running the wizard\. To set up more agents, pass --agent <id> for each one, including --agent opencode\./);
+  assert.match(result.stdout, /\nAgents: OpenCode, which is running the wizard\.\n/);
   assert.match(result.stdout, /--agent opencode --region us --scope global --yes\n/);
   // --dry-run wins over --yes
   assert.match(result.stdout, /Nothing was installed\.\n$/);

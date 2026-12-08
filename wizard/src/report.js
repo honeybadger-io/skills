@@ -91,7 +91,7 @@ export function planText({ version, agents, detected, scope, root, region, steps
     `Honeybadger wizard ${version}: what this run would do`,
     "",
     detected
-      ? `Agents: ${agent.name}, which is running the wizard. To set up more agents, pass --agent <id> for each one, including --agent ${agent.id}.`
+      ? `Agents: ${agent.name}, which is running the wizard.`
       : `Agents: ${names}`,
     `Scope: ${scope === "project" ? `this project only (${root})` : "all projects"}`,
     `Region: ${region.toUpperCase()}`,
