@@ -3,7 +3,7 @@
 
 import { shellQuote } from "./install.js";
 
-export const GUIDE = "https://docs.honeybadger.io/agent-setup.md";
+export const GUIDE = "https://docs.honeybadger.io/app-setup.md";
 
 const quote = (arg) => shellQuote(arg);
 

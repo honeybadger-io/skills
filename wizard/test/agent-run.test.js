@@ -237,7 +237,7 @@ test("nextSteps tells the agent what was installed and what to do next", () => {
   assert.match(project, /usually load only in a new session, so assume this session doesn't have them\./);
   assert.doesNotMatch(project, /are installed|Tell the user that Honeybadger/);
   // Steps left: the guide works now, or the skill once they're done
-  assert.ok(project.includes("- If the user wants Honeybadger added to this app now, follow https://docs.honeybadger.io/agent-setup.md."));
+  assert.ok(project.includes("- If the user wants Honeybadger added to this app now, follow https://docs.honeybadger.io/app-setup.md."));
   assert.match(project, /- Or, once the steps above are done, ask the user to start a new agent session in \/home\/me\/app and enter/);
   assert.match(project, /\n- Tell the user that the first time their agent uses the Honeybadger MCP server, it asks them to log in/);
 
@@ -250,19 +250,19 @@ test("nextSteps tells the agent what was installed and what to do next", () => {
     "Next steps:",
     "- Show the user the commands above. They work only where `claude` is on the PATH. Run them yourself only if the user approves " +
       "and `claude` works in your shell. Don't install Claude Code to make them work.",
-    "- If the user wants Honeybadger added to this app now, follow https://docs.honeybadger.io/agent-setup.md.",
+    "- If the user wants Honeybadger added to this app now, follow https://docs.honeybadger.io/app-setup.md.",
     `- Or, once the commands above are done, ask the user to start a new Claude Code session in /app and enter: "${prompt("us")}"`,
   ]);
   assert.doesNotMatch(nothing, /usually load only in a new session|Show those steps/);
   // --tools-only: nothing about adding Honeybadger to this app, now or later
   const nothingTools = nextSteps({ agents: "Claude Code", project: false, region: "us", dir: "/app", pending: true, missing: [claude], prompt: prompt("us"),
     addToApp: false, toolsOnly: true });
-  assert.doesNotMatch(nothingTools, /agent-setup\.md|- Or|To add Honeybadger|added to this app/);
+  assert.doesNotMatch(nothingTools, /app-setup\.md|- Or|To add Honeybadger|added to this app/);
 
   // Outside an app: one line for later instead
   const away = nextSteps({ agents: "Codex", project: false, region: "us", dir: "/a", pending: false, prompt: prompt("us"), addToApp: false });
   assert.ok(away.includes("- To add Honeybadger to an app later, the user can start a new session in that app's directory and use the honeybadger-get-started skill."));
-  assert.doesNotMatch(away, /this app now|agent-setup\.md/);
+  assert.doesNotMatch(away, /this app now|app-setup\.md/);
   // A project install covers only this directory, so the wizard runs again in the app
   const here = nextSteps({ agents: "Codex", project: true, region: "us", dir: "/a", pending: false, prompt: prompt("us"), addToApp: false });
   assert.ok(here.includes("- To add Honeybadger to an app, the user can run the wizard in that app's directory."));
@@ -273,7 +273,7 @@ test("nextSteps tells the agent what was installed and what to do next", () => {
   assert.doesNotMatch(tools, /To add Honeybadger/);
   const left = nextSteps({ agents: "Codex", project: false, region: "us", dir: "/a", pending: true, prompt: prompt("us"), addToApp: false });
   assert.ok(left.includes("- To add Honeybadger to an app later, once the steps above are done, the user can start a new session in that app's directory"));
-  assert.doesNotMatch(left, /agent-setup\.md/);
+  assert.doesNotMatch(left, /app-setup\.md/);
 });
 
 test("an agent missing flags gets them listed and exit 2, before anything runs", () => {
@@ -285,9 +285,9 @@ test("an agent missing flags gets them listed and exit 2, before anything runs",
   assert.doesNotMatch(result.stdout, /Honeybadger setup/);
 });
 
-test("the agent setup guide's wizard command prints a plan and installs nothing", () => {
-  // These flags mirror step 7 of https://docs.honeybadger.io/agent-setup.md (source: honeybadger-io/docs,
-  // src/data/agent-setup.md), which runs: npx -y @honeybadger-io/wizard@latest <these flags>
+test("an agent's dry run with every flag set prints a plan and installs nothing", () => {
+  // The docs guides used to run the wizard with these flags. Now https://docs.honeybadger.io/app-setup.md sends
+  // agents to https://docs.honeybadger.io/connect-agent.md, which installs with each agent's own commands.
   const result = run(["--no-input", "--dry-run", "--tools-only", "--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" } });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /^Honeybadger wizard \S+: what this run would do\n/);
@@ -334,7 +334,7 @@ test("without a terminal or --yes, a run prints the plan and installs nothing", 
   // The browser login happens in that session, so the Then line says it, after the prompt
   assert.match(result.stdout, /\nThen, to add Honeybadger to this app, the user starts a new agent session in \S*app and enters: "Use the honeybadger-get-started skill .* eu-mcp\.honeybadger\.io\." The first time that session uses the Honeybadger MCP server, it asks the user to log in to Honeybadger in their browser\.\n/);
   assert.doesNotMatch(result.stdout, /\n  - The first time/);
-  assert.doesNotMatch(result.stdout, /agent-setup\.md/);
+  assert.doesNotMatch(result.stdout, /app-setup\.md/);
   assert.match(result.stdout, /Nothing was installed\.\n$/);
   // No clack boxes or banner
   assert.doesNotMatch(result.stdout, /[│┌└◇]|Honeybadger setup/);
@@ -512,7 +512,7 @@ test("an agent's run outside an app says how to add Honeybadger to an app later;
   const away = run([...args, "--scope", "global"], { env: { OPENCODE: "1" }, path: bin, app: false });
   assert.equal(away.status, 0, away.out);
   assert.match(away.out, /- To add Honeybadger to an app later, the user can start a new session in that app's directory and use the honeybadger-get-started skill\./);
-  assert.doesNotMatch(away.out, /this app now|agent-setup\.md/);
+  assert.doesNotMatch(away.out, /this app now|app-setup\.md/);
   const project = run([...args, "--scope", "project"], { env: { OPENCODE: "1" }, path: bin, app: false });
   assert.match(project.out, /\n- To add Honeybadger to an app, the user can run the wizard in that app's directory\.\n/);
   // A real run's summary has no Then: line: the next steps say what comes next
