@@ -335,7 +335,7 @@ export function projectPaths(root, paths) {
 
 /**
  * The .amp-write-meta files next to the Amp settings files in written, relative to root. Amp writes one with
- * each change to its settings: a hash and a time, for this machine only.
+ * each change to its settings: a hash of them and the time.
  */
 export function ampWriteMeta(root, written) {
   return projectPaths(root, written)

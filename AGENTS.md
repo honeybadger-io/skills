@@ -31,7 +31,7 @@ wizard/                         # npx @honeybadger-io/wizard: installs the skill
 - Do not copy the docs. Link to https://docs.honeybadger.io, and use the MCP server's `get_reference` tool for BadgerQL, dashboards, alarms, and check-ins.
 - The docs app setup guide copies the get-started verification rules. Steps 5 and 6 of https://docs.honeybadger.io/app-setup.md (source: `honeybadger-io/docs`, `src/data/app-setup.md`) are a short version of `honeybadger-get-started/references/first-error-setup.md`. When you change how the skill sends or confirms the test error, update the guide too.
 - The install guide table in `honeybadger-get-started/references/sdk-docs.md` is a copy of the table in step 4 of that guide. The docs repo's copy is the one to edit: a test there checks it against the docs pages. When it changes, copy it here.
-- Step 7 of the same guide runs the wizard with `--no-input --dry-run --tools-only --region --scope`. When those flags or the plan output change, update the guide too.
+- The docs connect-agent guide, https://docs.honeybadger.io/connect-agent.md (source: `honeybadger-io/docs`, `src/data/connect-agent.md`), tells agents how to install the skills and MCP server with their own commands. It names the plugin, the marketplace, the skills folder and the MCP server addresses. When any of those change, update the guide too.
 - Use the MCP tools for live data. Name the exact tool (for example `list_faults`, `get_fault`).
 - Remember EU accounts. Anything that uses a hostname must also work for the EU region (`eu-app.honeybadger.io`, `eu-mcp.honeybadger.io`).
 
