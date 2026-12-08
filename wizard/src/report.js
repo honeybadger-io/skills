@@ -24,8 +24,13 @@ export function describe(step, files = {}) {
   const ownFile = step.local ? ".agents/mcp_config.json" : "~/.gemini/config/mcp_config.json";
   const replaces = (agent) => (files[agent]?.servers?.includes(step.name) ? ` (replaces its ${step.name} entry)` : "");
   const listed = rest.length > 0 && rest.every((agent) => files[agent]);
+  // Agents can share a file, like a project's .mcp.json, so each is listed once.
+  const paths = new Map();
+  for (const agent of listed ? rest : []) {
+    if (!paths.has(files[agent].path) || replaces(agent)) paths.set(files[agent].path, replaces(agent));
+  }
   return [
-    ...(listed ? [`  add-mcp: ${step.name} = ${step.url}`, ...rest.map((agent) => `    ${files[agent].path}${replaces(agent)}`)] : []),
+    ...(listed ? [`  add-mcp: ${step.name} = ${step.url}`, ...[...paths].map(([path, note]) => `    ${path}${note}`)] : []),
     ...(rest.length > 0 && !listed ? [`  add-mcp: ${step.name} = ${step.url} for ${rest.join(", ")}`] : []),
     ...(own.length > 0 ? [`  ${ownFile}: ${step.name} = ${step.url} for antigravity${replaces("antigravity")}`] : []),
   ].join("\n");

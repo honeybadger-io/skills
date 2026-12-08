@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AGENTS, prompt } from "../src/agents.js";
-import { planText, summaryExtras, userSteps } from "../src/report.js";
+import { describe, planText, summaryExtras, userSteps } from "../src/report.js";
 import { AGENT_SIGNS, detectAgent, missingFlags, missingFlagsMessage, nextSteps } from "../src/agent-run.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hb-wizard-"));
@@ -474,4 +474,16 @@ test("an agent's plan for Claude Code keeps the restart line", { skip: process.p
   const result = run(["--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" }, path: bin });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /\n  - If Claude Code is already open, restart it to load the plugin's MCP server\.\n/);
+});
+
+test("a config file that agents share is listed once, and says if any of them replaces an entry", () => {
+  const step = { title: "Adding the MCP server to Claude Code, GitHub Copilot CLI and Cursor", mcp: ["claude-code", "github-copilot-cli", "cursor"],
+    name: "honeybadger", url: "https://mcp.honeybadger.io/mcp" };
+  const files = { "claude-code": { path: ".mcp.json", servers: [] }, "github-copilot-cli": { path: ".mcp.json", servers: ["honeybadger"] },
+    cursor: { path: ".cursor/mcp.json", servers: [] } };
+  assert.equal(describe(step, files), [
+    "  add-mcp: honeybadger = https://mcp.honeybadger.io/mcp",
+    "    .mcp.json (replaces its honeybadger entry)",
+    "    .cursor/mcp.json",
+  ].join("\n"));
 });

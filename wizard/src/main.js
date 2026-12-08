@@ -467,7 +467,7 @@ function showPrompt(agents, dir, region) {
     const command = `${cd}${agent.bin} ${agent.launch(prompt(region), dir ?? process.cwd()).map(quote).join(" ")}`;
     p.note(agent.login ? `${command}\n\n${loginLine(agent)}` : command, "Start your agent with");
   } else {
-    const names = list(agents, "disjunction");
+    const names = agents.length <= 3 ? list(agents, "disjunction") : "one of your agents";
     const logins = agents.filter((a) => a.login).map((a) => `\n\nIn ${a.name}, ${a.login} to log in to Honeybadger.`);
     p.note(prompt(region) + logins.join(""), `Start ${names} in ${dir ? homePath(dir) : "this directory"} and ask`);
   }

@@ -231,3 +231,12 @@ test("in a git repo with no app file, --yes can't ask, so it's not taken for an 
   assert.doesNotMatch(result.out, /Start OpenCode to add|Starting OpenCode/);
   assert.ok(!result.started, "started OpenCode");
 });
+
+test("the closing heading names up to three agents, and more as one of your agents", { skip }, () => {
+  const steps = [["Which Honeybadger region", ENTER], ["all your projects, or just this one", ENTER], ["Dry run: nothing was changed\\.", ""]];
+  const three = runTty(["--dry-run", "--agent", "cursor", "--agent", "gemini", "--agent", "other"], steps);
+  assert.match(three.out, /Start Cursor, Gemini CLI, or your other agent in this directory and ask/);
+  const four = runTty(["--dry-run", "--agent", "cursor", "--agent", "gemini", "--agent", "amp", "--agent", "other"], steps);
+  assert.match(four.out, /Start one of your agents in this directory and ask/);
+  assert.doesNotMatch(four.out, /Start Cursor/);
+});
