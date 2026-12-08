@@ -68,18 +68,18 @@ const skip = process.platform === "win32" || python.status !== 0 ? "needs python
 
 /**
  * Runs the wizard in a pseudo-terminal in a throwaway home. steps are [pattern, key] pairs. With app, cwd is a
- * committed git repo with package.json. bin holds a stand-in npx and OpenCode, so a run can install and start one,
+ * committed git repo (unless git is false) with package.json. bin holds a stand-in npx and OpenCode, so a run can install and start one,
  * and with claude a stand-in Claude Code.
  */
-function runTty(args, steps, { app = true, dirty = false, claude = false, env: extra = {} } = {}) {
+function runTty(args, steps, { app = true, git = true, dirty = false, claude = false, env: extra = {} } = {}) {
   const home = tmp();
   const cwd = join(home, "app");
   mkdirSync(cwd);
   const bin = join(home, "bin");
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, "node"));
-  const git = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
-  if (git) symlinkSync(git, join(bin, "git"));
+  const gitBin = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((file) => existsSync(file));
+  if (gitBin) symlinkSync(gitBin, join(bin, "git"));
   writeFileSync(join(bin, "npx"), "#!/bin/sh\nexit 0\n");
   writeFileSync(join(bin, "opencode"), `#!/bin/sh\n: > ${JSON.stringify(join(home, "started"))}\nexit 0\n`);
   for (const name of ["npx", "opencode"]) chmodSync(join(bin, name), 0o755);
@@ -90,10 +90,12 @@ function runTty(args, steps, { app = true, dirty = false, claude = false, env: e
   }
   if (app) writeFileSync(join(cwd, "package.json"), "{}");
   const gitEnv = { HOME: home, PATH: bin, GIT_CONFIG_NOSYSTEM: "1" };
-  spawnSync("git", ["init", "-q"], { cwd, env: gitEnv });
-  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-am", "init"],
-    { cwd, env: gitEnv });
-  if (app && !dirty) {
+  if (git) {
+    spawnSync("git", ["init", "-q"], { cwd, env: gitEnv });
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-am", "init"],
+      { cwd, env: gitEnv });
+  }
+  if (git && app && !dirty) {
     spawnSync("git", ["add", "-A"], { cwd, env: gitEnv });
     spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "app"], { cwd, env: gitEnv });
   }
@@ -143,8 +145,8 @@ test("a person's --tools-only run installs without offering to start an agent", 
   assert.ok(!result.started, "started OpenCode");
 });
 
-test("outside an app, a person's global run installs and says to run the wizard from the app", { skip }, () => {
-  const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]], { app: false });
+test("outside an app and a git repo, a person's global run installs and says to run the wizard from the app", { skip }, () => {
+  const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Honeybadger is installed", ""]], { app: false, git: false });
   assert.doesNotMatch(result.out, /doesn't look like an app directory\.\n|Set up Honeybadger for this project anyway/);
   assert.match(result.out, /Then: nothing else, because this doesn't look like an app directory\./);
   assert.match(result.out, /Honeybadger is installed\. To add it to an app, run the wizard again from the app's directory\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
@@ -208,4 +210,24 @@ test("a person setting up Claude Code isn't told to restart it in the summary", 
   const result = runTty(["--dry-run", "--agent", "claude", "--region", "us", "--scope", "global"], [["Dry run: nothing was changed\\.", ""]], { claude: true });
   assert.match(result.out, /Installing the Honeybadger plugin in Claude Code/);
   assert.doesNotMatch(result.out, /restart it to load/);
+});
+
+test("in a git repo with no app file, a person is offered an agent, but not by default", { skip }, () => {
+  const result = runTty([], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["Start OpenCode to add Honeybadger to this app\\?", ENTER],
+    ["Honeybadger is installed", ""]], { app: false });
+  assert.match(result.out, /Then: add Honeybadger to this app\. The wizard offers to start OpenCode to do it\./);
+  assert.match(result.out, /Yes \/ ● No/);
+  // runTty leaves no app file to commit, so there are no changes to warn about either way; the check isn't run
+  assert.doesNotMatch(result.out, /uncommitted/);
+  assert.match(result.out, /Start your agent with/);
+  assert.match(result.out, /Honeybadger is installed\.\r?\n.*Start a new session of your agent to load Honeybadger's tools\./);
+  assert.ok(!result.started, "started OpenCode");
+});
+
+test("in a git repo with no app file, --yes can't ask, so it's not taken for an app", { skip }, () => {
+  const result = runTty(["--yes", "--agent", "opencode", "--region", "us", "--scope", "global"], [["Honeybadger is installed", ""]], { app: false });
+  assert.match(result.out, /Then: nothing else, because this doesn't look like an app directory\./);
+  assert.match(result.out, /To add it to an app, run the wizard again from the app's directory\./);
+  assert.doesNotMatch(result.out, /Start OpenCode to add|Starting OpenCode/);
+  assert.ok(!result.started, "started OpenCode");
 });

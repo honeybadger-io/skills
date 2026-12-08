@@ -38,7 +38,7 @@ import {
   parseClaudePlugins,
   parsePiPackages,
   projectPaths,
-  repoRoot,
+  findRepo,
   shellQuote,
 } from "./install.js";
 
@@ -183,8 +183,9 @@ async function wizard(argv) {
     ));
   if (region === undefined) return stop();
 
-  const root = repoRoot(process.cwd());
-  if (root === undefined) return fail(`git didn't find this project's root in ${GIT_TIMEOUT / 1000} seconds.`, "Setup cancelled.");
+  const repo = findRepo(process.cwd());
+  const root = repo?.root;
+  if (repo === undefined) return fail(`git didn't find this project's root in ${GIT_TIMEOUT / 1000} seconds.`, "Setup cancelled.");
   const scope =
     args.scope ??
     (await ask(() =>
@@ -210,7 +211,10 @@ async function wizard(argv) {
   // What happens after installing: "app" (add Honeybadger to this app), "tools" (--tools-only), or "noApp".
   // Outside an app there's nothing to add Honeybadger to: all projects just get the tools.
   const inApp = looksLikeApp(process.cwd(), root);
-  let next = toolsOnly ? "tools" : !inApp ? "noApp" : "app";
+  // A git repo with no app file may still be an app, in a language the check doesn't know. A person is offered an
+  // agent there, but not by default. A run that can't ask treats it as not an app: nobody can say no.
+  const maybeApp = !inApp && !project && asking && repo.git;
+  let next = toolsOnly ? "tools" : inApp || maybeApp ? "app" : "noApp";
   // A dry run only warns: it changes nothing, so there's nothing to stop.
   const confirm = async (message) => dryRun || (await ask(() => p.confirm({ message, initialValue: false })));
   if (!inApp && project && asking) {
@@ -224,7 +228,8 @@ async function wizard(argv) {
   const notes = [];
   // Files change here when an agent adds Honeybadger to the app, and in project scope, where the wizard writes
   // them. A person is asked about the first; a plan notes both.
-  const checkChanges = (next === "app" && (asking || plain)) || (plain && project);
+  // Not for a git repo with no app file, where no agent starts unless the person says so: no extra git command.
+  const checkChanges = (next === "app" && !maybeApp && (asking || plain)) || (plain && project);
   const changes = checkChanges ? uncommittedChanges() : [];
   if (plain) {
     if (changes?.length > 0) {
@@ -396,7 +401,7 @@ async function wizard(argv) {
   }
 
   // Start an agent, or say how to.
-  const agent = await pickLaunch(agents, { yes, tty });
+  const agent = await pickLaunch(agents, { yes, tty, offer: !maybeApp });
   if (!agent) {
     showPrompt(agents, away, region);
     p.outro((pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.") + reload);
@@ -424,15 +429,15 @@ function startLine(agents, { yes, tty }) {
   return found.length === 1 ? `The wizard offers to start ${found[0].name} to do it.` : "The wizard offers to start one of your agents to do it.";
 }
 
-/** Returns the agent to start, or undefined to print the prompt instead. */
-async function pickLaunch(agents, { yes, tty }) {
+/** Returns the agent to start, or undefined to print the prompt instead. offer: false makes no the default answer. */
+async function pickLaunch(agents, { yes, tty, offer = true }) {
   const found = launchable(agents);
   // Without a terminal, with --no-input or in CI, an interactive agent would hang
   if (found.length === 0 || !tty) return undefined;
   if (yes) return found[0];
   if (found.length === 1) {
     const go = await ask(() =>
-      p.confirm({ message: `Start ${found[0].name} to add Honeybadger to this app?` }),
+      p.confirm({ message: `Start ${found[0].name} to add Honeybadger to this app?`, initialValue: offer }),
     );
     return go ? found[0] : undefined;
   }
@@ -443,6 +448,7 @@ async function pickLaunch(agents, { yes, tty }) {
         ...found.map((a) => ({ value: a.id, label: `Start ${a.name}` })),
         { value: "none", label: "No, I'll start one myself" },
       ],
+      initialValue: offer ? found[0].id : "none",
     }),
   );
   return found.find((a) => a.id === id);

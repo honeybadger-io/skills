@@ -17,7 +17,7 @@ import { exec, execute, runStep, stopRunning } from "../src/execute.js";
 import { uncommittedChanges } from "../src/main.js";
 import { progress } from "../src/progress.js";
 import {
-  addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeApp,
+  addMcpServer, ampHasServer, ampWriteMeta, codexConfigHasComments, commandEnv, homePath, shellQuote, findRepo, copilotDisablesHoneybadger, findBin, projectPaths, repoRoot, honeybadgerSkillsIn, isCI, looksLikeApp,
   parseClaudePlugins, parseCodexPlugins, parseCopilotPlugins, parseMarketplaces, parsePiPackages,
 } from "../src/install.js";
 
@@ -858,6 +858,14 @@ test("parseClaudePlugins", () => {
   assert.deepEqual(parseClaudePlugins(list("project")), { installed: false });
   assert.equal(parseClaudePlugins("nope"), null);
   assert.equal(parseClaudePlugins("{}"), null);
+});
+
+test("findRepo says whether there's a git repo, from the one git command repoRoot runs", () => {
+  const dir = tmp();
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  assert.deepEqual(findRepo(dir), { root: realpathSync(dir), git: true });
+  const plain = tmp();
+  assert.deepEqual(findRepo(plain), { root: plain, git: false });
 });
 
 test("repoRoot finds the git root from a subdirectory, or keeps the directory outside git", () => {

@@ -281,6 +281,8 @@ test("a plan the wizard can't install itself shows the steps and no command", ()
 });
 
 test("outside an app, the plan adds Honeybadger to nothing", () => {
+  // run() makes a git repo. Without an app file it's not taken for an app: an agent can't ask the user, and a
+  // person's default there is no.
   const result = run(["--agent", "other", "--region", "us", "--scope", "global"], { app: false });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /Then: nothing else, because this doesn't look like an app directory\. To add Honeybadger to an app later/);
