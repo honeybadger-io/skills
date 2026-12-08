@@ -348,6 +348,17 @@ test("a person whose only agent's CLI is missing is told why, and which commands
   assert.match(out, /Almost done\. Run the commands in the box before the prompt\. Then start a new Claude Code session here and give it the prompt above\./);
 });
 
+test("a person's dry run whose only agent's CLI is missing shows the commands the summary points to", { skip }, () => {
+  // Claude Code isn't on the test PATH
+  const result = runTty(["--agent", "claude", "--region", "us", "--scope", "global", "--dry-run"], [["Dry run", ""]]);
+  assert.equal(result.status, 0, result.out);
+  const out = result.out.replace(/ *│\r?\n│ +/g, " ");
+  assert.match(out, /You need to run the commands below\./);
+  assert.match(out, /Install the Honeybadger plugin in Claude Code by running/);
+  assert.match(out, /claude plugin install honeybadger/);
+  assert.match(out, /Dry run: nothing was installed\./);
+});
+
 test("a person's project setup outside an app asks first, and says nothing was installed when they say no", { skip }, () => {
   const result = runTty(["--agent", "opencode", "--region", "us", "--scope", "project"],
     [["Install the skills and MCP server for this project anyway\\?", ENTER], ["Nothing was installed", ""]], { app: false });

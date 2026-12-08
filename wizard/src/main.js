@@ -333,6 +333,8 @@ async function wizard(argv) {
   }
 
   for (const info of infos) p.log.info(info);
+  // The agents whose CLI is missing, when the wizard can install nothing itself: the user's commands are the install
+  const noCli = auto.length === 0 ? missingCli(agents) : [];
   if (auto.length > 0 || manual.length > 0) {
     // The wizard asks about starting an agent only when it will offer one: next is the app, and one can be started
     const asksToStart = maybeApp && next === "app" && launchable(agents).length > 0;
@@ -340,8 +342,7 @@ async function wizard(argv) {
     // installing, and an agent's run ends with its next steps. (An agent's dry run prints the plan instead.)
     const then = person && dryRun ? thenLine(next, { you: true, maybeApp: asksToStart, start: startLine(agents, { yes, tty }), later }) : undefined;
     // A person who doesn't start an agent is told to start a new session at the end instead
-    const missing = auto.length === 0 ? missingCli(agents) : [];
-    const extras = summaryExtras({ manual, agents, then, restart: person ? undefined : restart, you: person, missing });
+    const extras = summaryExtras({ manual, agents, then, restart: person ? undefined : restart, you: person, missing: noCli });
     const body = [...auto.map((step) => `${step.title}\n${describe(step, files)}`), extras].join("\n\n");
     p.note(body, project ? "Installation summary for this project" : "Installation summary");
     if (!dryRun && asking && auto.length > 0) {
@@ -365,8 +366,9 @@ async function wizard(argv) {
     return cancelled ? stop("Setup cancelled.", 130) : stop("Setup didn't finish. Fix the error above and run the wizard again.", 1);
   }
   if (project) showWritten(root, written, person);
-  // A person's dry run installed nothing, so there's nothing to do yet: the summary listed the steps
-  for (const step of dryRun ? [] : manual) {
+  // A person's dry run installed nothing, so there's nothing to do yet: the summary listed the steps. When the
+  // commands are the whole install, the summary points at them, so they're shown.
+  for (const step of dryRun && noCli.length === 0 ? [] : manual) {
     if (step.snippet && step.note) {
       p.note(`${step.note}\n${step.snippet}`, step.title);
     } else if (step.snippet) {
@@ -392,7 +394,7 @@ async function wizard(argv) {
     // Pi's login command is in a box above by now
     const logins = loginItems(agents, manual, { pi: "above" });
     p.outro(nextSteps({
-      agents: list(agents), session, project, region, dir: away ?? process.cwd(), pending, missing: auto.length === 0 ? missingCli(agents) : [], prompt: prompt(region),
+      agents: list(agents), session, project, region, dir: away ?? process.cwd(), pending, missing: noCli, prompt: prompt(region),
       logins, addToApp: next === "app", toolsOnly: next === "tools",
     }));
     return 0;
