@@ -325,7 +325,9 @@ async function wizard(argv) {
 
   for (const info of infos) p.log.info(info);
   if (auto.length > 0 || manual.length > 0) {
-    const then = thenLine(next, { you: person, maybeApp, start: startLine(agents, { yes, tty }) });
+    // The wizard asks about starting an agent only when it will offer one: next is the app, and one can be started
+    const asksToStart = maybeApp && next === "app" && launchable(agents).length > 0;
+    const then = thenLine(next, { you: person, maybeApp: asksToStart, start: startLine(agents, { yes, tty }) });
     // A person who doesn't start an agent is told to start a new session at the end instead
     const extras = summaryExtras({ manual, agents, then, restart: person ? undefined : restart, you: person });
     const body = [...auto.map((step) => `${step.title}\n${describe(step, files)}`), extras].join("\n\n");

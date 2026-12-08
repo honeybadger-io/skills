@@ -266,3 +266,16 @@ test("in a git repo with no app file, starting an agent checks for uncommitted c
   const accepted = runTty([], [...start, ["Continue anyway\\?", LEFT + ENTER], ["Starting OpenCode", ""]], { app: false, dirty: true });
   assert.ok(accepted.started, `didn't start OpenCode:\n${accepted.out}`);
 });
+
+test("in a git repo with no app file, the summary says the wizard asks only when it will", { skip }, () => {
+  // --tools-only: nothing comes next
+  const tools = runTty(["--tools-only"], [...QUESTIONS, ["Proceed with installation\\?", ENTER], ["are installed", ""]], { app: false });
+  assert.match(tools.out, /Then: nothing else\./);
+  assert.doesNotMatch(tools.out, /the wizard asks whether to start an agent|Start OpenCode to add/);
+  // Only Amp, which the wizard can't start: it shows how to start an agent instead
+  const amp = runTty(["--agent", "amp"], [["Which Honeybadger region", ENTER], ["all your projects, or just this one", ENTER],
+    ["Proceed with installation\\?", ENTER], ["Almost done", ""]], { app: false });
+  assert.match(amp.out, /Then: add Honeybadger to this app\. The wizard shows how to start your agent to do it\./);
+  assert.doesNotMatch(amp.out, /the wizard asks whether to start an agent|to add Honeybadger to this app\?/);
+  assert.match(amp.out, /Start your agent with|in this directory and ask/);
+});

@@ -69,8 +69,8 @@ export function userSteps(manual, agents, { detail = false, you = false, restart
 
 /**
  * The "Then:" line. next is "app" (add Honeybadger to this app next), "tools" (--tools-only) or "noApp" (not an
- * app directory). start, for a person, says how an agent gets started. maybeApp is a git repo with no app file,
- * where a person is asked.
+ * app directory). start, for a person, says how an agent gets started. maybeApp is a git repo with no app file
+ * where the wizard will ask a person whether to start an agent.
  */
 export function thenLine(next, { you = false, start, maybeApp = false } = {}) {
   if (you && maybeApp) return "Then: the wizard asks whether to start an agent to add Honeybadger here.";
