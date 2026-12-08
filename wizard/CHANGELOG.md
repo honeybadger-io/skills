@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/honeybadger-io/skills/compare/wizard/v0.2.0...wizard/v0.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **wizard:** make the plan, summary and endings say exactly what to do next ([#54](https://github.com/honeybadger-io/skills/issues/54)) ([bef0ba1](https://github.com/honeybadger-io/skills/commit/bef0ba1d9f4d00b456ef223e882d8a79b6ab3e35))
+
 ## [0.2.0](https://github.com/honeybadger-io/skills/compare/wizard/v0.1.0...wizard/v0.2.0) (2026-12-08)
 
 
