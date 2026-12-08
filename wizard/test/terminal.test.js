@@ -160,3 +160,34 @@ test("inside Antigravity CLI, which runs commands in a terminal, the wizard list
   assert.doesNotMatch(result.out, /Which Honeybadger region/);
   assert.equal(result.status, 2);
 });
+
+test("--no-input at a terminal never asks: without an agent it lists the missing flags", { skip }, () => {
+  const result = runTty(["--no-input", "--region", "us", "--scope", "global"], [["Run it again", ""]]);
+  assert.match(result.out, /With --no-input the wizard doesn't ask questions\. Run it again with this flag:/);
+  assert.match(result.out, /--agent <id> /);
+  assert.doesNotMatch(result.out, /Which agents|Honeybadger setup/);
+  assert.equal(result.status, 2);
+});
+
+test("--no-input --yes at a terminal installs and never starts an agent", { skip }, () => {
+  const result = runTty(["--no-input", "--yes", "--agent", "opencode", "--region", "us", "--scope", "global"], [["Honeybadger is installed", ""]]);
+  assert.match(result.out, /Then: add Honeybadger to this app\. The wizard shows how to start your agent to do it\./);
+  assert.match(result.out, /Start your agent with/);
+  assert.doesNotMatch(result.out, /Start OpenCode to add|Starting OpenCode/);
+  assert.equal(result.status, 0);
+  assert.ok(!result.started, "started OpenCode");
+});
+
+test("in CI, a terminal run doesn't ask", { skip }, () => {
+  const result = runTty([], [["Run it again", ""]], { env: { CI: "1" } });
+  assert.match(result.out, /^In CI the wizard doesn't ask questions\. Run it again with these flags:/m);
+  assert.doesNotMatch(result.out, /Which Honeybadger region/);
+  assert.equal(result.status, 2);
+});
+
+test("a person's --dry-run of a project outside an app warns without asking", { skip }, () => {
+  const result = runTty(["--dry-run", "--agent", "opencode", "--region", "us", "--scope", "project"], [["Dry run: nothing was changed\\.", ""]], { app: false });
+  assert.match(result.out, /This doesn't look like an app directory\./);
+  assert.doesNotMatch(result.out, /Set up Honeybadger for this project anyway\?/);
+  assert.equal(result.status, 0);
+});

@@ -61,6 +61,8 @@ npx @honeybadger-io/wizard@latest --dry-run
 --tools-only       Install only the agent tools; don't add Honeybadger to
                    this app
 --dry-run          Print the plan and change nothing
+--no-input         Never ask questions. If the wizard needs an answer, it
+                   lists the missing flags and stops instead of waiting
 -y, --yes          Install without asking: the plan is approved. Skips the
                    questions and checks, sets up the --agent agents, and
                    starts the first one in an app directory unless
@@ -70,7 +72,7 @@ npx @honeybadger-io/wizard@latest --dry-run
 
 ### Scripts and CI
 
-Without a terminal, the wizard can't ask questions, so it needs `--agent`, `--region` and `--scope`. Given those, it prints a plan and the command that installs it, and installs nothing. To install straight away, as in CI, add `--yes`. In CI (when `CI` is set) or with no terminal, it never starts an agent, which would hang the job.
+Without a terminal, the wizard can't ask questions, so it needs `--agent`, `--region` and `--scope`. Given those, it prints a plan and the command that installs it, and installs nothing. To install straight away, as in CI, add `--yes`. In CI (when `CI` is set), the wizard acts as if it had `--no-input`, even in a terminal. With no terminal, `--no-input` or `CI`, it never starts an agent, which would hang the job.
 
 ```
 npx -y @honeybadger-io/wizard@latest --yes --agent claude --region eu --scope global --tools-only
@@ -80,6 +82,8 @@ npx -y @honeybadger-io/wizard@latest --yes --agent claude --region eu --scope gl
 
 A coding agent can run the wizard to install the skills and MCP server for its later sessions. The wizard knows an agent started it from the variables agents set in the commands they run, such as `CLAUDECODE` for Claude Code. Then it asks nothing and never starts another agent.
 
+Some agents give the commands they run a terminal, and the wizard can't always tell that an agent started it. So the agent should pass `--no-input`, and the wizard never asks questions.
+
 The agent passes `--region` and `--scope`, which the user has to choose. If either is missing, the wizard lists what it needs and exits with code 2, so the agent can ask the user. `--agent` defaults to the agent running the wizard. If the wizard can't tell which agent that is, `--agent` is required too.
 
 Without `--yes`, the wizard prints a plan: what it would install and remove, what the user must do afterwards, and the exact command to install it. The agent shows the user the plan and runs that command only if they approve. After installing, the wizard tells the agent what to do next. New skills and MCP servers usually load only in a new session.
@@ -87,8 +91,17 @@ Without `--yes`, the wizard prints a plan: what it would install and remove, wha
 The agent should run it with `npx -y`, because npx asks before it installs the package, and the agent can't answer.
 
 ```
-npx -y @honeybadger-io/wizard@latest --region eu --scope global --tools-only
+npx -y @honeybadger-io/wizard@latest --no-input --region eu --scope global --tools-only
 ```
+
+### Exit codes
+
+- 0: the wizard printed a plan or finished installing, or you said no or pressed Ctrl-C at a question.
+- 1: an error.
+- 2: flags are missing. The message lists them.
+- 130: you pressed Ctrl-C while it installed.
+
+When the wizard starts your agent, it exits with the agent's exit code.
 
 ## What it installs
 

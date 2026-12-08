@@ -67,6 +67,8 @@ Options:
   --tools-only       Install only the agent tools; don't add Honeybadger to
                      this app
   --dry-run          Print the plan and change nothing
+  --no-input         Never ask questions. If the wizard needs an answer, it
+                     lists the missing flags and stops instead of waiting
   -y, --yes          Install without asking: the plan is approved. Skips the
                      questions and checks, sets up the --agent agents, and
                      starts the first one in an app directory unless
@@ -95,6 +97,7 @@ async function wizard(argv) {
         scope: { type: "string" },
         "tools-only": { type: "boolean" },
         "dry-run": { type: "boolean" },
+        "no-input": { type: "boolean" },
         yes: { type: "boolean", short: "y" },
         help: { type: "boolean", short: "h" },
       },
@@ -125,13 +128,18 @@ async function wizard(argv) {
   const yes = args.yes;
   // A coding agent, or a script, can't answer questions: it gets every answer as a flag, or an error naming them.
   const toolsOnly = args["tools-only"];
-  const tty = Boolean(process.stdin.isTTY);
-  const runner = detectAgent(process.env, tty);
+  // tty is whether the wizard may ask questions: a terminal, without --no-input, and not in CI. Detection uses
+  // the terminal itself, since IDE terminals set some agents' variables.
+  const noInput = Boolean(args["no-input"]);
+  const ci = isCI();
+  const tty = Boolean(process.stdin.isTTY) && !noInput && !ci;
+  canAsk = tty;
+  const runner = detectAgent(process.env, Boolean(process.stdin.isTTY));
   const missing = missingFlags({ ...args, agents: requested }, { agent: runner, tty });
   if (missing.length > 0) {
     const names = Object.fromEntries(AGENTS.map((agent) => [agent.id, agent.name]));
     const given = { agents: requested, region: args.region, scope: args.scope };
-    console.error(missingFlagsMessage(missing, { agent: runner, tty, yes, given, ids: AGENTS.map((agent) => agent.id), names }));
+    console.error(missingFlagsMessage(missing, { agent: runner, tty, yes, noInput, ci, given, ids: AGENTS.map((agent) => agent.id), names }));
     return 2;
   }
   // A person at a terminal answers questions. Any other run got every answer as a flag.
@@ -203,9 +211,11 @@ async function wizard(argv) {
   // Outside an app there's nothing to add Honeybadger to: all projects just get the tools.
   const inApp = looksLikeApp(process.cwd(), root);
   let next = toolsOnly ? "tools" : !inApp ? "noApp" : "app";
+  // A dry run only warns: it changes nothing, so there's nothing to stop.
+  const confirm = async (message) => dryRun || (await ask(() => p.confirm({ message, initialValue: false })));
   if (!inApp && project && asking) {
     p.log.warn(`This doesn't look like an app directory. The wizard found no package.json, Gemfile or other app file in ${homePath(root)}.`);
-    const go = await ask(() => p.confirm({ message: "Set up Honeybadger for this project anyway?", initialValue: false }));
+    const go = await confirm("Set up Honeybadger for this project anyway?");
     if (!go) return stop("Run the wizard again from your app's directory.");
     next = toolsOnly ? "tools" : "app";
   }
@@ -216,8 +226,6 @@ async function wizard(argv) {
   // them. A person is asked about the first; a plan notes both.
   const checkChanges = (next === "app" && asking) || (plain && project);
   const changes = checkChanges ? uncommittedChanges() : [];
-  // A dry run only warns: it changes nothing, so there's nothing to stop.
-  const confirm = async (message) => dryRun || (await ask(() => p.confirm({ message, initialValue: false })));
   if (plain) {
     if (changes?.length > 0) {
       notes.push(next === "app"
@@ -296,12 +304,13 @@ async function wizard(argv) {
     const found = launchable(agents);
     const command = auto.length === 0 ? undefined : [
       "npx", "-y", `@honeybadger-io/wizard@${version}`, ...agents.flatMap((agent) => ["--agent", agent.id]),
-      "--region", region, "--scope", scope, ...(toolsOnly ? ["--tools-only"] : []), "--yes",
+      "--region", region, "--scope", scope, ...(toolsOnly ? ["--tools-only"] : []), ...(noInput ? ["--no-input"] : []), "--yes",
     ];
-    // Run in a terminal, the approved command starts an agent after installing, unless an agent runs it or in CI
+    // Run in a terminal, the approved command starts an agent after installing, unless an agent runs it, it has
+    // --no-input, or it's in CI
     const then = you
-      ? thenLine(next, { you, start: startLine(agents, { yes: true }) })
-      : next === "app" && !runner && command && found.length > 0 && !isCI()
+      ? thenLine(next, { you, start: startLine(agents, { yes: true, tty }) })
+      : next === "app" && !runner && command && found.length > 0 && !noInput && !ci
         ? `Then: add Honeybadger to this app. Run in a terminal, the command below starts ${found[0].name} to do it. Otherwise, follow ${GUIDE}.`
         : thenLine(next);
     console.log(planText({
@@ -312,7 +321,7 @@ async function wizard(argv) {
 
   for (const info of infos) p.log.info(info);
   if (auto.length > 0 || manual.length > 0) {
-    const then = thenLine(next, { you: !runner, start: startLine(agents, { yes }) });
+    const then = thenLine(next, { you: !runner, start: startLine(agents, { yes, tty }) });
     const extras = summaryExtras({ manual, agents, then, restart, you: !runner });
     const body = [...auto.map((step) => `${step.title}\n${describe(step, files)}`), extras].join("\n\n");
     p.note(body, project ? "Installation summary for this project" : "Installation summary");
@@ -380,7 +389,7 @@ async function wizard(argv) {
   }
 
   // Start an agent, or say how to.
-  const agent = await pickLaunch(agents, { yes });
+  const agent = await pickLaunch(agents, { yes, tty });
   if (!agent) {
     showPrompt(agents, away, region);
     p.outro(pending ? "Almost done. Finish the steps above, then start your agent." : "Honeybadger is installed.");
@@ -401,19 +410,19 @@ function launchable(agents) {
 }
 
 /** How the summary's "Then:" line says an agent gets started, matching pickLaunch. */
-function startLine(agents, { yes }) {
+function startLine(agents, { yes, tty }) {
   const found = launchable(agents);
-  if (found.length > 0 && yes && process.stdin.isTTY && !isCI()) return `The wizard starts ${found[0].name} to do it.`;
+  if (found.length > 0 && yes && tty) return `The wizard starts ${found[0].name} to do it.`;
   if (found.length === 0 || yes) return "The wizard shows how to start your agent to do it.";
   return found.length === 1 ? `The wizard offers to start ${found[0].name} to do it.` : "The wizard offers to start one of your agents to do it.";
 }
 
 /** Returns the agent to start, or undefined to print the prompt instead. */
-async function pickLaunch(agents, { yes }) {
+async function pickLaunch(agents, { yes, tty }) {
   const found = launchable(agents);
-  if (found.length === 0 || !process.stdin.isTTY) return undefined;
-  // With --yes nobody may be watching: in CI, starting an interactive agent would hang the job
-  if (yes) return isCI() ? undefined : found[0];
+  // Without a terminal, with --no-input or in CI, an interactive agent would hang
+  if (found.length === 0 || !tty) return undefined;
+  if (yes) return found[0];
   if (found.length === 1) {
     const go = await ask(() =>
       p.confirm({ message: `Start ${found[0].name} to add Honeybadger to this app?` }),
@@ -462,9 +471,12 @@ function showWritten(root, written) {
 
 class NoTerminal extends Error {}
 
+// Whether ask() may ask: a terminal, without --no-input, and not in CI. Set by wizard().
+let canAsk = false;
+
 /** Runs a prompt; returns undefined if the user cancels (Ctrl-C). */
 async function ask(question) {
-  if (!process.stdin.isTTY) throw new NoTerminal();
+  if (!canAsk) throw new NoTerminal();
   const answer = await question();
   return p.isCancel(answer) ? undefined : answer;
 }

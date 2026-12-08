@@ -63,10 +63,11 @@ export function missingFlags({ agents = [], region, scope, yes }, { agent, tty }
 }
 
 /**
- * The error for missing flags. agent is detectAgent's result, tty whether stdin is a terminal, yes whether --yes
- * was given, given the flags that were (agents, region, scope), for the example, and names maps agent ids to names.
+ * The error for missing flags. agent is detectAgent's result, tty whether the wizard may ask (a terminal, without
+ * --no-input, not in CI), yes, noInput and ci whether --yes or --no-input was given or CI is set, given the flags that
+ * were (agents, region, scope), for the example, and names maps agent ids to names.
  */
-export function missingFlagsMessage(missing, { agent, tty = false, yes = false, given = {}, ids, names }) {
+export function missingFlagsMessage(missing, { agent, tty = false, yes = false, noInput = false, ci = false, given = {}, ids, names }) {
   const lines = {
     agent: `  --agent <id>               The agent to set up. Repeat it to set up more than one: ${ids.join(", ")}.`,
     region: "  --region <us|eu>           The region of the user's Honeybadger account. Don't guess: EU accounts need eu.",
@@ -74,13 +75,19 @@ export function missingFlagsMessage(missing, { agent, tty = false, yes = false, 
   };
   const flags = missing.length === 1 ? "this flag" : "these flags";
   const agents = given.agents?.length > 0 ? given.agents.map((id) => `--agent ${id}`) : missing.includes("agent") ? ["--agent <id>"] : [];
-  const example = [...agents, `--region ${given.region ?? "<us|eu>"}`, `--scope ${given.scope ?? "<global|project>"}`, ...(yes ? ["--yes"] : [])].join(" ");
+  const example = [...agents, `--region ${given.region ?? "<us|eu>"}`, `--scope ${given.scope ?? "<global|project>"}`,
+    ...(noInput ? ["--no-input"] : []), ...(yes ? ["--yes"] : [])].join(" ");
   const list = missing.map((flag) => lines[flag]);
   if (!agent && tty) {
     return [`With --yes the wizard doesn't ask questions, so it needs ${flags}:`, ...list,
       `For example: npx @honeybadger-io/wizard@latest ${example}`].join("\n");
   }
-  const plan = yes ? [] : [`The wizard then prints a plan and installs nothing.${agent ? "" : " To install without a plan, as in CI, add --yes."}`];
+  const plan = yes ? [] : [`The wizard then prints a plan and installs nothing.${agent ? "" : ` To install without a plan, ${noInput || ci ? "" : "as in CI, "}add --yes.`}`];
+  if (!agent && (noInput || ci)) {
+    const why = noInput ? "With --no-input the wizard doesn't ask questions" : "In CI the wizard doesn't ask questions";
+    return [`${why}. Run it again with ${flags}:`, ...list, ...plan,
+      `For example: npx -y @honeybadger-io/wizard@latest ${example}`].join("\n");
+  }
   if (!agent) {
     return [`There's no terminal, so the wizard can't ask questions. Run it again with ${flags}:`, ...list, ...plan,
       `For example: npx -y @honeybadger-io/wizard@latest ${example}`].join("\n");

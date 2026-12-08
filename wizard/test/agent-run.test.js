@@ -152,6 +152,14 @@ test("missingFlagsMessage names the agent and lists only the missing flags", () 
   assert.match(script, /The wizard then prints a plan and installs nothing\. To install without a plan, as in CI, add --yes\./);
   assert.match(script, /For example: npx -y @honeybadger-io\/wizard@latest --agent <id> --region <us\|eu> --scope <global\|project>$/);
 
+  const noInput = missingFlagsMessage(["agent"], { noInput: true, given: { region: "eu", scope: "global" }, ids, names });
+  assert.match(noInput, /^With --no-input the wizard doesn't ask questions\. Run it again with this flag:\n  --agent <id> /);
+  assert.match(noInput, /The wizard then prints a plan and installs nothing\. To install without a plan, add --yes\./);
+  assert.match(noInput, /For example: npx -y @honeybadger-io\/wizard@latest --agent <id> --region eu --scope global --no-input$/);
+  const ci = missingFlagsMessage(["agent", "region", "scope"], { ci: true, ids, names });
+  assert.match(ci, /^In CI the wizard doesn't ask questions\. Run it again with these flags:/);
+  assert.match(ci, /--scope <global\|project>$/);
+
   const person = missingFlagsMessage(["region", "scope"], { tty: true, yes: true, ids, names });
   assert.match(person, /^With --yes the wizard doesn't ask questions, so it needs these flags:/);
   assert.match(person, /For example: npx @honeybadger-io\/wizard@latest --region <us\|eu> --scope <global\|project> --yes$/);
@@ -194,7 +202,7 @@ test("an agent missing flags gets them listed and exit 2, before anything runs",
 test("the agent setup guide's wizard command prints a plan and installs nothing", () => {
   // These flags mirror step 7 of https://docs.honeybadger.io/agent-setup.md (source: honeybadger-io/docs,
   // src/data/agent-setup.md), which runs: npx -y @honeybadger-io/wizard@latest <these flags>
-  const result = run(["--dry-run", "--tools-only", "--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" } });
+  const result = run(["--no-input", "--dry-run", "--tools-only", "--region", "us", "--scope", "global"], { env: { CLAUDECODE: "1" } });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /^Honeybadger wizard \S+: what this run would do\n/);
   assert.match(result.stdout, /Agents: Claude Code, which is running the wizard\./);
@@ -291,8 +299,8 @@ test("a script's plan says the approved command starts an agent in a terminal", 
   const result = run(args, { path: bin, env: { CI: "" } });
   assert.equal(result.status, 0, result.out);
   assert.match(result.stdout, /\nThen: add Honeybadger to this app\. Run in a terminal, the command below starts OpenCode to do it\. Otherwise, follow https:\/\/docs\.honeybadger\.io\/agent-setup\.md\.\n/);
-  // Not when an agent runs it, which never starts another, or with --tools-only
-  for (const [extra, env] of [[[], { OPENCODE: "1", CI: "" }], [["--tools-only"], { CI: "" }]]) {
+  // Not when an agent runs it, which never starts another, with --tools-only, or with --no-input, which the command keeps
+  for (const [extra, env] of [[[], { OPENCODE: "1", CI: "" }], [["--tools-only"], { CI: "" }], [["--no-input"], { CI: "" }]]) {
     const other = run([...args, ...extra], { path: bin, env });
     assert.doesNotMatch(other.stdout, /Run in a terminal/);
   }
@@ -421,4 +429,10 @@ test("the user's steps show notes, the Claude Code restart, and logins, to eithe
   const plan = planText({ version: "1.0.0", agents: [AGENTS[0]], scope: "global", region: "us", steps: [noted], then: "Then: x", restart, cwd: "/a" });
   assert.ok(plan.includes(theirs[0]));
   assert.ok(plan.includes(`  - ${restart}`));
+});
+
+test("the plan's install command keeps --no-input, so the approved run can't start an agent", () => {
+  const result = run(["--agent", "cursor", "--region", "us", "--scope", "global", "--no-input"]);
+  assert.equal(result.status, 0, result.out);
+  assert.match(result.stdout, /--agent cursor --region us --scope global --no-input --yes\n/);
 });
