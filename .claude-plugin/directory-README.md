@@ -21,7 +21,7 @@ In Claude Code, the plugin's MCP server points at the US endpoint, `https://mcp.
 
 ## About this branch
 
-This branch is generated from [`main`](https://github.com/honeybadger-io/skills) for Anthropic's plugin directory and holds only the files the directory accepts. Don't edit it; send changes to `main`. Documentation: https://docs.honeybadger.io/resources/mcp/
+This branch is generated from [`main`](https://github.com/honeybadger-io/skills) for Anthropic's plugin directory and holds only the files the directory accepts. Don't edit it; send changes to `main`. Documentation: https://docs.honeybadger.io/tools/skills/
 
 ## License
 

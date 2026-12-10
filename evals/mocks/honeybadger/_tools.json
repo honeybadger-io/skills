@@ -112,12 +112,12 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "created_after": {
-            "description": "Filter notices created after this timestamp",
+          "after": {
+            "description": "Cursor for newer notices: pass time_series.newest_cursor from the previous response",
             "type": "string"
           },
-          "created_before": {
-            "description": "Filter notices created before this timestamp",
+          "before": {
+            "description": "Cursor for older notices: pass time_series.oldest_cursor from the previous response",
             "type": "string"
           },
           "fault_id": {

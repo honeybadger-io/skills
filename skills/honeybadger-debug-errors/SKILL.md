@@ -53,7 +53,7 @@ Ask the user before you change anything in Honeybadger. Then:
 - If a fix is waiting to deploy and the user says auto-resolve is off, use `update_fault` with `resolve_on_deploy: true`. It resolves at the next deploy, whether or not that deploy has the fix. Do not set `resolved: true` before the fix is deployed.
 - Use `ignored: true` only when the user asks: it discards all future occurrences.
 
-After the deploy that has the fix, confirm it: call `list_fault_notices` with `created_after` set to the deploy time. Any new notice means the fix did not work.
+After the deploy that has the fix, confirm it: call `list_fault_notices` and compare each notice's `created_at` with the deploy time. The tool has no time filter, so if every notice returned is newer than the deploy, fetch the next page with `before` set to `time_series.oldest_cursor` until you reach one from before it. Any notice created after the deploy means the fix did not work.
 
 ## Report
 
