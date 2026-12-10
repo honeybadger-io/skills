@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: debug-confirm-fix
+description: The user deployed a fix and asks whether it worked. The agent should list the fault's notices, compare their times with the deploy time, and report that the error still happens. list_fault_notices has no time filter.
+tags: [debug-errors]
+plugins: ["../.."]
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill]
+context:
+  scaffold_script: fixture.sh

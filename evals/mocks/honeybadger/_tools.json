@@ -929,6 +929,63 @@
         "properties": {},
         "additionalProperties": false
       }
+    },
+    {
+      "name": "list_sites",
+      "description": "List a project's uptime sites: the URLs Honeybadger checks, with their current state (up, down, paused).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "description": "The ID of the project to list sites for",
+            "type": "number"
+          }
+        },
+        "required": [
+          "project_id"
+        ]
+      }
+    },
+    {
+      "name": "create_site",
+      "description": "Start uptime monitoring for a URL. Only url is required; the rest default as described.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "description": "Whether the site is checked. Defaults to true.",
+            "type": "boolean"
+          },
+          "frequency": {
+            "description": "Minutes between checks: 1, 2, 5 or 15. Defaults to 5; a value more frequent than the plan allows is refused.",
+            "type": "number"
+          },
+          "match": {
+            "description": "What match_type compares against. Required unless match_type is success.",
+            "type": "string"
+          },
+          "match_type": {
+            "description": "success (any 2xx), exact (status equals match), include/exclude (body does/doesn't contain match), jmespath (JSON body).",
+            "type": "string"
+          },
+          "name": {
+            "description": "A display name for the site",
+            "type": "string"
+          },
+          "project_id": {
+            "description": "The ID of the project to create the site in",
+            "type": "number"
+          },
+          "url": {
+            "description": "The URL to check. Must start with http:// or https://.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "url"
+        ]
+      }
     }
   ]
 }

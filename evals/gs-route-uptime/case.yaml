@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: gs-route-uptime
+description: Honeybadger is installed and the user wants a URL monitored for uptime. The agent should check the project's existing sites with list_sites, then create the site with create_site.
+tags: [get-started]
+plugins: ["../.."]
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, WebFetch]
+context:
+  scaffold_script: fixture.sh
