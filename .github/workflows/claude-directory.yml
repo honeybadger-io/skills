@@ -23,7 +23,7 @@ jobs:
       - name: Build the directory plugin
         run: python3 scripts/build_claude_directory.py "$RUNNER_TEMP/plugin" --version "${GITHUB_REF_NAME#v}"
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
