@@ -47,17 +47,21 @@ has one):
 - **No account** → sign up at https://app.honeybadger.io/users/sign_up, or in the EU region
   (https://eu-app.honeybadger.io/users/sign_up) if their data must stay in the
   EU (https://docs.honeybadger.io/resources/data-residency/). Signup can't be
-  done from the agent.
+  done from the agent. Ask them to tell you when they're done, then connect the MCP
+  server for the region they signed up in.
 - **MCP not installed** → add the hosted server: `https://mcp.honeybadger.io/mcp` (US) or
   `https://eu-mcp.honeybadger.io/mcp` (EU). Each endpoint only accepts accounts from its own
   region. Claude Code:
   `claude mcp add --transport http honeybadger "https://mcp.honeybadger.io/mcp"`.
-  Other clients: https://docs.honeybadger.io/resources/mcp.md.
+  Other clients: https://docs.honeybadger.io/tools/mcp.md. A server added now usually
+  loads only after the agent reloads or restarts.
 - **Installed but not authorized** → the first connection opens a browser authorization
   where the user picks the account and read-only or read-write access. Tell them how to
-  trigger it in your harness.
+  trigger it in your harness. End your message by asking them to reply once they've
+  authorized, because you won't be told when it finishes.
 
-Re-run the probe once they're connected.
+Re-run the probe once they're connected. Starting the same request again in a new session is
+safe: the probe and the repo check pick up where things stand.
 
 ## 3. Route
 
@@ -73,13 +77,13 @@ that route; otherwise ask what they want to do:
 | --- | --- |
 | Check that errors reach Honeybadger, or finish a partial setup (e.g. no API key configured) | [`references/first-error-setup.md`](references/first-error-setup.md), skipping the install for anything already installed. |
 | Fix or investigate an error | The `honeybadger-debug-errors` skill. Without it, use `list_faults`, `get_fault`, and `list_fault_notices` directly. |
-| Send logs and events to Insights | The library's `insights/` docs (find the library in [`references/sdk-docs.md`](references/sdk-docs.md)); confirm events arrive with `query_insights`. |
+| Send logs and events to Insights, or decide what to log | The `honeybadger-instrumentation` skill. Without it, the library's `insights/` docs (find the library in [`references/sdk-docs.md`](references/sdk-docs.md)); confirm events arrive with `query_insights`. |
 | Track deploys | The library's deployment-tracking docs; confirm with `query_insights` (`filter event_type::str == "deploy"`). |
 | Readable backtraces in production | "Readable backtraces" in [`references/sdk-docs.md`](references/sdk-docs.md). |
 | Monitor a cron job or scheduled task | The `honeybadger-monitor-jobs` skill. Without it, use `create_check_in` after fetching the `checkins` topic from `get_reference`. |
 | Get alerted when a query crosses a threshold (500s spike, a job stops) | The `honeybadger-alarms` skill. Without it, use `create_alarm` after fetching the `get_reference` topics its description names. |
 | Build, change, fix, or explain an Insights dashboard, or find out why a widget is empty | The `honeybadger-dashboards` skill. Without it, fetch the `get_reference` topics the dashboard tools' descriptions name. Answer questions without saving. For a change, use `create_dashboard` for a new dashboard; for an existing one, write the `get_dashboard` output to a file first, then call `update_dashboard` with every widget the user didn't ask to remove, ids kept. |
-| Monitor an uptime URL | The Honeybadger web UI (project settings, Uptime). The MCP server has no uptime tools. |
+| Monitor an uptime URL | `create_site` with the URL, after `list_sites` to check it isn't already monitored. `list_site_outages` and `list_uptime_checks` show its history. |
 
 Only offer a skill that's in your available skill list; otherwise use the fallback in the
 table.

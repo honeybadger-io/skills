@@ -30,7 +30,7 @@ Someone should glance at the dashboard and know whether things are OK, and if no
 
 ## Build widgets that work
 
-1. **Check the events.** Confirm the events the question needs exist, and read their real field names (`fields @preview`); names differ by framework and language. If the events are missing, say what to instrument instead of building widgets that will render empty.
+1. **Check the events.** Confirm the events the question needs exist, and read their real field names (`fields @preview`); names differ by framework and language. If the events are missing, say what to instrument instead of building widgets that will render empty (the `honeybadger-instrumentation` skill covers what to send); don't change application code unless the user asks.
 2. **Prove each widget before saving.** For an `insights_vis` widget, run its query with `query_insights`:
    - over the dashboard's default range, and again over the widest range viewers are likely to pick (often 7 or 30 days). Every widget runs at once when the dashboard opens, so a query that is slow over a long range can stall the whole dashboard. Narrow a slow widget you chose to fewer events, or leave it out. Keep a slow widget the user asked for, and tell them it's slow over long ranges, with a narrower version they could use instead.
    - check it returns rows, that every `chart_config` field naming a column is a column the query outputs, and that the numbers are plausible (p95 at least p50, percentages between 0 and 100, counts and rates in line with what the project sends).

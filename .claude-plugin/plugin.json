@@ -1,7 +1,7 @@
 {
   "name": "honeybadger",
-  "version": "0.4.0",
-  "description": "Set up Honeybadger, debug errors, investigate incidents from logs, create alarms, and monitor cron jobs, with live account access via the Honeybadger MCP server.",
+  "version": "0.5.0",
+  "description": "Set up Honeybadger, debug errors, investigate incidents from logs, build dashboards, create alarms, monitor cron jobs, and decide what to log, with live account access via the Honeybadger MCP server.",
   "mcpServers": {
     "honeybadger": {
       "type": "http",
@@ -17,7 +17,7 @@
   "repository": "https://github.com/honeybadger-io/skills",
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
-  "documentationUrl": "https://docs.honeybadger.io/resources/mcp/",
+  "documentationUrl": "https://docs.honeybadger.io/tools/skills/",
   "supportUrl": "https://www.honeybadger.io/contact/",
   "privacyPolicyUrl": "https://www.honeybadger.io/privacy/",
   "termsOfServiceUrl": "https://www.honeybadger.io/terms/",
