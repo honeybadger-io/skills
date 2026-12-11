@@ -1,0 +1,1 @@
+Use the honeybadger-get-started skill. Honeybadger is already set up in this app, and next I want uptime monitoring for https://shop.example.com/up in the Shop project. Go ahead and create it; you don't need to ask me first.

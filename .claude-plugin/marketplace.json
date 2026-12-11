@@ -5,13 +5,13 @@
     "email": "support@honeybadger.io"
   },
   "metadata": {
-    "description": "Honeybadger skills for AI coding agents — error debugging and check-ins"
+    "description": "Honeybadger skills for AI coding agents: setup, error debugging, incident investigation, dashboards, alarms, check-ins, and instrumentation"
   },
   "plugins": [
     {
       "name": "honeybadger",
       "source": "./",
-      "description": "Set up Honeybadger, debug errors, investigate incidents from logs, create alarms, and monitor cron jobs, with live account access via the Honeybadger MCP server."
+      "description": "Set up Honeybadger, debug errors, investigate incidents from logs, build dashboards, create alarms, monitor cron jobs, and decide what to log, with live account access via the Honeybadger MCP server."
     }
   ]
 }

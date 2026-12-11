@@ -1,0 +1,1 @@
+Use the honeybadger-debug-errors skill. We deployed a fix for https://app.honeybadger.io/projects/1001/faults/5001 at 2026-10-08 15:00 UTC. Did the fix work? Don't change anything in Honeybadger or in the code.
